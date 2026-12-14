@@ -1246,18 +1246,18 @@ MonoBehaviour:
     FighterPrefab: {fileID: 5897412281159386475, guid: 6765b9c3a321f494dbd05a7e4e37bd3c, type: 3}
   - Id: 3
     DisplayName: Modelo_PruebaRig
-    BreedLabel: CALLEJERO
+    BreedLabel: "Easter Egg \xB7 Debug"
     FighterClass: 1
-    ClassDisplayLabel: LUCHADOR
-    Description: Modelo_PruebaRig se une al ring callejero de Rachidia listo para
-      repartir mordiscos y habilidades especiales.
-    MovesSummary: "KIT: Mordisco \xB7 Habilidad Especial \xB7 Curaci\xF3n"
+    ClassDisplayLabel: PROTOTIPO
+    Description: "El legendario perro de prueba del d\xEDa 1. Entra en T-Pose y suelta
+      un pantallazo magenta 'Error 404' que aturde a los rivales."
+    MovesSummary: "KIT: Mordisco \xB7 Error 404: Glitch (Aturde) \xB7 Curaci\xF3n"
     StatPower: 8
     StatSpeed: 8
     StatTankiness: 8
-    MasteryLevel: 1
-    ThemeColor: {r: 0.18, g: 0.76, b: 1, a: 1}
-    SecondaryColor: {r: 0.467, g: 0.844, b: 1, a: 1}
+    MasteryLevel: 404
+    ThemeColor: {r: 1, g: 0.08, b: 0.88, a: 1}
+    SecondaryColor: {r: 0.1, g: 1, b: 0.56, a: 1}
     FighterPrefab: {fileID: 8428966039632663879, guid: a48bc27f8996984418647313ac3338de, type: 3}
   - Id: 2
     DisplayName: Nordin
@@ -1274,6 +1274,20 @@ MonoBehaviour:
     ThemeColor: {r: 0.14, g: 0.88, b: 0.98, a: 1}
     SecondaryColor: {r: 0.75, g: 0.98, b: 1, a: 1}
     FighterPrefab: {fileID: 5494281578800820329, guid: 273c1022eb0b47c4ca9051b2bed5fae5, type: 3}
+  - Id: 12
+    DisplayName: Suneo
+    BreedLabel: Perro
+    FighterClass: 1
+    ClassDisplayLabel: LUCHADOR
+    Description: Suneo entra al combate.
+    MovesSummary: 'KIT: Mordisco'
+    StatPower: 7
+    StatSpeed: 7
+    StatTankiness: 7
+    MasteryLevel: 1
+    ThemeColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
+    SecondaryColor: {r: 0.08, g: 0.84, b: 0.44, a: 1}
+    FighterPrefab: {fileID: 5039248115729826882, guid: 31e14e864a7d63f4ea508cad5e0779a1, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"

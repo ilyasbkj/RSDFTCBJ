@@ -13,10 +13,10 @@ MonoBehaviour:
   m_Name: Perfil_Modelo_PruebaRig
   m_EditorClassIdentifier: 
   FighterName: Modelo_PruebaRig
-  PlayerAccentColor: {r: 0.24, g: 0.78, b: 0.96, a: 1}
+  PlayerAccentColor: {r: 1, g: 0.08, b: 0.88, a: 1}
   Portrait: {fileID: 0}
   MaxHealth: 100
   KnockbackResistance: 1
   BasicAttack: {fileID: 11400000, guid: 9a200374df26f4b4ba2d2776777f5f30, type: 2}
-  SpecialAbility: {fileID: 11400000, guid: e0b006712211a5e40a6c9ed87b7bb63a, type: 2}
+  SpecialAbility: {fileID: 11400000, guid: 7030ae59ae370344c8e1691dbf260d04, type: 2}
   HealAbility: {fileID: 11400000, guid: 99f812f865597e743b71f99c4a468474, type: 2}

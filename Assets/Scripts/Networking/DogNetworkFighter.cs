@@ -13,6 +13,7 @@ namespace Perretes.Networking
     ///   - Vida, estados (Dormido/Aturdido), KO y slot P1..P4 autoritativos desde el Host/Servidor.
     ///   - Disparos de habilidades y animaciones sincronizados por RPC para que ambos vean el Porro/Libro/Mordisco.
     /// </summary>
+    [DefaultExecutionOrder(50)]
     [RequireComponent(typeof(NetworkObject))]
     public class DogNetworkFighter : NetworkBehaviour
     {
@@ -90,6 +91,7 @@ namespace Perretes.Networking
                 {
                     netHealth.OnValueChanged += (_, _) => PullHealthFromNetwork();
                     netStatus.OnValueChanged += (_, _) => PullHealthFromNetwork();
+                    netStatusTime.OnValueChanged += (_, _) => PullHealthFromNetwork();
                     netIsKO.OnValueChanged += (_, _) => PullHealthFromNetwork();
                     netInvisibleTime.OnValueChanged += (_, newTime) =>
                     {
@@ -145,7 +147,10 @@ namespace Perretes.Networking
             if (IsOwner)
             {
                 netPosition.Value = transform.position;
-                netVelocity.Value = movement.Velocity;
+                Vector2 v = movement.Velocity;
+                // En suelo CharacterController aplica -5.5f de empuje hacia abajo: NO enviar eso por red o hunde al perro remoto bajo el suelo!
+                if (movement.IsGroundedForAnimation && v.y < 0f) v.y = 0f;
+                netVelocity.Value = v;
                 netFacingSign.Value = (sbyte)movement.CurrentFacingSign;
 
                 byte flags = 0;
@@ -188,14 +193,37 @@ namespace Perretes.Networking
         private void PushServerStatusToNetwork(DogHealthAndStatus h, DogStatusType st, float rem)
         {
             if (!IsServer || !IsSpawned) return;
-            netStatus.Value = (byte)st;
             netStatusTime.Value = rem;
+            netStatus.Value = (byte)st;
+            SyncStatusClientRpc((byte)st, rem);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SyncStatusClientRpc(byte statusByte, float duration)
+        {
+            if (health == null) return;
+            var st = (DogStatusType)statusByte;
+            if (st == DogStatusType.None || duration <= 0f)
+                health.ClearStatus();
+            else
+                health.ApplyStatus(st, duration);
         }
 
         private void PushServerInvisibilityToNetwork(DogHealthAndStatus h, bool isInv, float rem)
         {
             if (!IsServer || !IsSpawned) return;
-            netInvisibleTime.Value = isInv ? rem : 0f;
+            float syncedDur = isInv ? rem : 0f;
+            netInvisibleTime.Value = syncedDur;
+            SyncInvisibilityClientRpc(syncedDur);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SyncInvisibilityClientRpc(float remainingTime)
+        {
+            if (health != null)
+            {
+                health.SyncInvisibilityFromServer(remainingTime);
+            }
         }
 
         private void PullHealthFromNetwork()
@@ -228,7 +256,7 @@ namespace Perretes.Networking
         {
             if (combat == null) return;
             suppressLocalAbilityBroadcast = true;
-            combat.TryStartAbility((DogAbilitySlot)slotByte);
+            combat.TryStartAbility((DogAbilitySlot)slotByte, forceRemote: true);
             suppressLocalAbilityBroadcast = false;
         }
 

@@ -131,6 +131,9 @@ namespace Perretes.UI
         private TMP_InputField ipInputField;
         private TMP_InputField portInputField;
         private TextMeshProUGUI lanIpHintText;
+        private TextMeshProUGUI hostTimeLimitBtnText;
+        private static readonly int[] MatchTimeOptionsSeconds = { 60, 90, 120, 180, 0 };
+        private int selectedMatchTimeIndex = 2; // 120s (2:00) por defecto
 
         private GameObject onlineLobbyRoomPanel;
         private TextMeshProUGUI lobbyHeaderText;
@@ -365,6 +368,18 @@ namespace Perretes.UI
                     onlineConnectPanel = onlineTr.gameObject;
                     lanIpHintText = onlineTr.Find("LanHint")?.GetComponent<TextMeshProUGUI>();
                     BindButton(onlineTr, "HostBox/BtnStartHost", OnOnlineHostClicked);
+                    Button btnTime = BindButton(onlineTr, "HostBox/BtnCycleMatchTime", OnCycleMatchTimeLimitClicked);
+                    if (btnTime == null)
+                    {
+                        Transform hostBoxTr = onlineTr.Find("HostBox");
+                        if (hostBoxTr != null)
+                        {
+                            btnTime = CreateComicActionButton(hostBoxTr, "BtnCycleMatchTime", "TIEMPO LÍMITE: 2:00  (CLIC)", 15f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
+                            PlaceAnchored(btnTime.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(382f, 34f));
+                        }
+                    }
+                    if (btnTime != null) hostTimeLimitBtnText = btnTime.GetComponentInChildren<TextMeshProUGUI>();
+                    RefreshHostTimeLimitLabel();
                     ipInputField = onlineTr.Find("JoinBox/InputIP")?.GetComponent<TMP_InputField>();
                     portInputField = onlineTr.Find("JoinBox/InputPort")?.GetComponent<TMP_InputField>();
                     BindButton(onlineTr, "JoinBox/BtnJoinClient", OnOnlineJoinClicked);
@@ -1363,18 +1378,23 @@ namespace Perretes.UI
 
             // HOST
             GameObject hostBox = CreateComicCard(onlineConnectPanel.transform, "HostBox", ColCardWarm, addHalftone: false, addDropShadow: false);
-            PlaceAnchored(hostBox.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0f, -176f), new Vector2(422f, 130f));
+            PlaceAnchored(hostBox.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(422f, 166f));
 
-            var hDesc = PerretesCartoonUIArt.CreateTMP(hostBox.transform, "HDesc", "CREAR SALA ONLINE MUNDIAL (UNITY RELAY)\nGenera un Código de Sala para hasta 4 perros", 14.5f, TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.BodyFont);
+            var hDesc = PerretesCartoonUIArt.CreateTMP(hostBox.transform, "HDesc", "CREAR SALA ONLINE MUNDIAL (UNITY RELAY)\nElige tiempo límite y genera un Código de Sala", 13.5f, TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.BodyFont);
             hDesc.textWrappingMode = TextWrappingModes.Normal;
-            PlaceAnchored(hDesc.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(395f, 44f));
+            PlaceAnchored(hDesc.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -26f), new Vector2(395f, 38f));
+
+            Button btnTimeLimit = CreateComicActionButton(hostBox.transform, "BtnCycleMatchTime", "TIEMPO LÍMITE: 2:00  (CLIC)", 16f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
+            PlaceAnchored(btnTimeLimit.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(382f, 36f));
+            hostTimeLimitBtnText = btnTimeLimit.GetComponentInChildren<TextMeshProUGUI>();
+            RefreshHostTimeLimitLabel();
 
             Button btnHost = CreateComicActionButton(hostBox.transform, "BtnStartHost", "CREAR SALA RELAY >>", 22f, ColFaberGreen, ColInk, 0f, 0f, OnOnlineHostClicked);
-            PlaceAnchored(btnHost.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(382f, 52f));
+            PlaceAnchored(btnHost.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(382f, 48f));
 
             // CLIENTE
             GameObject joinBox = CreateComicCard(onlineConnectPanel.transform, "JoinBox", ColCardWarm, addHalftone: false, addDropShadow: false);
-            PlaceAnchored(joinBox.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 128f), new Vector2(422f, 218f));
+            PlaceAnchored(joinBox.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(422f, 204f));
 
             var jTitle = PerretesCartoonUIArt.CreateTMP(joinBox.transform, "JTitle", "UNIRSE CON CÓDIGO DE SALA (O IP)", 19f, TextAlignmentOptions.Center, ColSunsetGold, PerretesCartoonUIArt.DisplayFont, addComicOutline: true);
             PlaceAnchored(jTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(395f, 26f));
@@ -1390,6 +1410,29 @@ namespace Perretes.UI
 
             Button btnJoin = CreateComicActionButton(joinBox.transform, "BtnJoinClient", "UNIRSE A LA LOBBY >>", 22f, ColOnlineBlue, ColCream, 0f, 0f, OnOnlineJoinClicked);
             PlaceAnchored(btnJoin.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(382f, 52f));
+        }
+
+        private void OnCycleMatchTimeLimitClicked()
+        {
+            selectedMatchTimeIndex = (selectedMatchTimeIndex + 1) % MatchTimeOptionsSeconds.Length;
+            int sec = MatchTimeOptionsSeconds[selectedMatchTimeIndex];
+            var mm = PerretesMatchManager.Instance ?? MatchManager;
+            if (mm != null)
+            {
+                mm.SetConfiguredMatchTimeLimit(sec);
+            }
+            RefreshHostTimeLimitLabel();
+        }
+
+        private void RefreshHostTimeLimitLabel()
+        {
+            var mm = PerretesMatchManager.Instance ?? MatchManager;
+            int sec = mm != null ? mm.ConfiguredMatchTimeLimitSeconds : MatchTimeOptionsSeconds[selectedMatchTimeIndex];
+            if (hostTimeLimitBtnText != null)
+            {
+                string fmt = sec <= 0 ? "SIN LÍMITE" : $"{sec / 60}:{sec % 60:00}";
+                hostTimeLimitBtnText.text = $"TIEMPO LÍMITE: {fmt}  (CLIC)";
+            }
         }
 
         private void BuildOnlineLobbyRoomPanel(Transform parent, float anchoredX)

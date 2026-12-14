@@ -77,6 +77,25 @@ namespace Perretes.Networking
         public readonly NetworkVariable<byte> WinnerCharacterId = new NetworkVariable<byte>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        // Temporizador de Combate (elegible al crear sala) + Muerte Subita a 3 golpes
+        public readonly NetworkVariable<int> MatchTimeLimitSeconds = new NetworkVariable<int>(
+            120, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<float> MatchTimeRemaining = new NetworkVariable<float>(
+            120f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> SuddenDeathActive = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<int> SuddenDeathHitsP1 = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public readonly NetworkVariable<int> SuddenDeathHitsP2 = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public readonly NetworkVariable<int> SuddenDeathHitsP3 = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public readonly NetworkVariable<int> SuddenDeathHitsP4 = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         public event Action OnLobbyStateChanged;
 
         private Coroutine launchRoutine;
@@ -109,6 +128,14 @@ namespace Perretes.Networking
                 WinnerSlotIndex.Value = 0;
                 WinnerName.Value = "";
                 WinnerCharacterId.Value = 0;
+                int cfgSec = PerretesMatchManager.Instance != null ? PerretesMatchManager.Instance.ConfiguredMatchTimeLimitSeconds : 120;
+                MatchTimeLimitSeconds.Value = cfgSec;
+                MatchTimeRemaining.Value = cfgSec;
+                SuddenDeathActive.Value = false;
+                SuddenDeathHitsP1.Value = 0;
+                SuddenDeathHitsP2.Value = 0;
+                SuddenDeathHitsP3.Value = 0;
+                SuddenDeathHitsP4.Value = 0;
 
                 var mm = PerretesMatchManager.Instance;
                 var nm = NetworkManager.Singleton;
@@ -214,6 +241,45 @@ namespace Perretes.Networking
             MatchLaunching.Value = false;
             ResolvedArenaIndex.Value = -1;
             WasTieAutoResolved.Value = false;
+            int cfgSec = PerretesMatchManager.Instance != null ? PerretesMatchManager.Instance.ConfiguredMatchTimeLimitSeconds : MatchTimeLimitSeconds.Value;
+            MatchTimeLimitSeconds.Value = cfgSec;
+            MatchTimeRemaining.Value = cfgSec;
+            SuddenDeathActive.Value = false;
+            SuddenDeathHitsP1.Value = 0;
+            SuddenDeathHitsP2.Value = 0;
+            SuddenDeathHitsP3.Value = 0;
+            SuddenDeathHitsP4.Value = 0;
+        }
+
+        public void ServerSetMatchTimeLimit(int seconds)
+        {
+            if (!IsServer || !IsSpawned) return;
+            MatchTimeLimitSeconds.Value = Mathf.Max(0, seconds);
+            MatchTimeRemaining.Value = Mathf.Max(0, seconds);
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        public void ServerUpdateMatchClock(float timeRemaining, bool suddenDeath, int h1, int h2, int h3, int h4)
+        {
+            if (!IsServer || !IsSpawned) return;
+            MatchTimeRemaining.Value = Mathf.Max(0f, timeRemaining);
+            SuddenDeathActive.Value = suddenDeath;
+            SuddenDeathHitsP1.Value = h1;
+            SuddenDeathHitsP2.Value = h2;
+            SuddenDeathHitsP3.Value = h3;
+            SuddenDeathHitsP4.Value = h4;
+        }
+
+        public int GetSyncedSuddenDeathHits(int slot)
+        {
+            switch (slot)
+            {
+                case 1: return SuddenDeathHitsP1.Value;
+                case 2: return SuddenDeathHitsP2.Value;
+                case 3: return SuddenDeathHitsP3.Value;
+                case 4: return SuddenDeathHitsP4.Value;
+                default: return 0;
+            }
         }
 
         // =====================================================================

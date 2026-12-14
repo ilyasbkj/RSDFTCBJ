@@ -128,6 +128,13 @@ namespace Perretes.AnimationSystem
         private Transform cachedToyHideProp;
         private bool toyHidePropSearched;
 
+        // Estado de animacion Easter-Egg de MODELO_PRUEBARIG ("Error 404: T-Pose Glitch")
+        private bool debugGlitchActive;
+        private float debugGlitchElapsed;
+        private float debugGlitchStartup = 0.22f;
+        private float debugGlitchActiveDur = 0.28f;
+        private float debugGlitchRecovery = 0.22f;
+
         // Suavizado secundario (Follow-Through)
         private float smoothedEarFlapDeg;
         private float smoothedEarPitchDeg;
@@ -160,6 +167,19 @@ namespace Perretes.AnimationSystem
             nordinHideStartup = Mathf.Max(0.08f, startup);
             nordinHideActiveDur = Mathf.Max(0.15f, activeDuration);
             nordinHideRecovery = Mathf.Max(0.08f, recovery);
+        }
+
+        /// <summary>
+        /// Dispara la animacion Easter-Egg de Modelo_PruebaRig: levita ligeramente, se queda en T-Pose rigida
+        /// de depuracion con temblor glitch y cabeza girada 90 grados antes de soltar la onda "Error 404".
+        /// </summary>
+        public void TriggerDebugGlitchAnimation(float startup = 0.22f, float activeDuration = 0.28f, float recovery = 0.22f)
+        {
+            debugGlitchActive = true;
+            debugGlitchElapsed = 0f;
+            debugGlitchStartup = Mathf.Max(0.06f, startup);
+            debugGlitchActiveDur = Mathf.Max(0.10f, activeDuration);
+            debugGlitchRecovery = Mathf.Max(0.06f, recovery);
         }
 
         private Transform FindToyHideProp()
@@ -284,6 +304,7 @@ namespace Perretes.AnimationSystem
         private void CaptureBindPose()
         {
             allRestBones.Clear();
+            RegisterRestBone(RigBinder.Root);
             RegisterRestBone(RigBinder.Pelvis);
             RegisterRestBone(RigBinder.Spine01);
             RegisterRestBone(RigBinder.Spine02);
@@ -535,6 +556,71 @@ namespace Perretes.AnimationSystem
             if (nordinHideActive)
             {
                 ApplyNordinToyHideOverlay(dt);
+            }
+
+            // 6. Animacion Easter-Egg de Modelo_PruebaRig (T-Pose glitch de depuracion)
+            if (debugGlitchActive)
+            {
+                ApplyDebugGlitchOverlay(dt);
+            }
+        }
+
+        private void ApplyDebugGlitchOverlay(float dt)
+        {
+            debugGlitchElapsed += dt;
+            float total = debugGlitchStartup + debugGlitchActiveDur + debugGlitchRecovery;
+            if (debugGlitchElapsed >= total)
+            {
+                debugGlitchActive = false;
+                return;
+            }
+
+            float blend;
+            if (debugGlitchElapsed < debugGlitchStartup)
+            {
+                blend = Mathf.SmoothStep(0f, 1f, debugGlitchElapsed / debugGlitchStartup);
+            }
+            else if (debugGlitchElapsed < debugGlitchStartup + debugGlitchActiveDur)
+            {
+                blend = 1f;
+            }
+            else
+            {
+                float u = (debugGlitchElapsed - debugGlitchStartup - debugGlitchActiveDur) / debugGlitchRecovery;
+                blend = 1f - Mathf.SmoothStep(0f, 1f, u);
+            }
+
+            Vector3 rootFwd = transform.forward;
+            Vector3 rootUp = transform.up;
+            Vector3 rootRight = transform.right;
+
+            // Levitacion robotica + micro-jitter de bug de compilacion (sobre Pelvis que siempre se restaura en RestoreBasePose)
+            if (RigBinder.Pelvis != null)
+            {
+                float glitchJitter = Mathf.Sin(debugGlitchElapsed * 75f) * 0.045f * blend;
+                RigBinder.Pelvis.position += rootUp * (0.32f * blend) + rootRight * glitchJitter;
+            }
+
+            // T-Pose rigida con las 4 patas abiertas en cruz hacia los lados (clasico rig roto en Unity/Blender)
+            float splay = 82f * blend;
+            if (RigBinder.FrontLegL.IsValid) RotateWorldAxis(RigBinder.FrontLegL.UpperLeg, rootFwd, splay);
+            if (RigBinder.FrontLegR.IsValid) RotateWorldAxis(RigBinder.FrontLegR.UpperLeg, rootFwd, -splay);
+            if (RigBinder.BackLegL.IsValid) RotateWorldAxis(RigBinder.BackLegL.UpperLeg, rootFwd, splay * 0.88f);
+            if (RigBinder.BackLegR.IsValid) RotateWorldAxis(RigBinder.BackLegR.UpperLeg, rootFwd, -splay * 0.88f);
+
+            // Cabeza torcida 90 grados + mandibula abierta en shock "NullReferenceException"
+            if (RigBinder.Head != null)
+            {
+                float headSnap = (78f + Mathf.Sin(debugGlitchElapsed * 55f) * 14f) * blend;
+                RotateWorldAxis(RigBinder.Head, rootFwd, headSnap);
+            }
+            if (RigBinder.Jaw != null)
+            {
+                RotateWorldAxis(RigBinder.Jaw, rootRight, 34f * blend);
+            }
+            if (RigBinder.Tail01 != null)
+            {
+                RotateWorldAxis(RigBinder.Tail01, rootUp, Mathf.Sin(debugGlitchElapsed * 64f) * 45f * blend);
             }
         }
 

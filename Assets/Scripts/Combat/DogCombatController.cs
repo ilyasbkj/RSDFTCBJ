@@ -238,11 +238,22 @@ namespace Perretes.Combat
             else if (healPressed) TryStartAbility(DogAbilitySlot.Heal);
         }
 
-        public bool TryStartAbility(DogAbilitySlot slot)
+        public bool TryStartAbility(DogAbilitySlot slot, bool forceRemote = false)
         {
-            if (currentPhase != CombatActionPhase.Ready) return false;
-            if (HealthAndStatus != null && HealthAndStatus.IsIncapacitated) return false;
-            if (cooldownTimers[(int)slot] > 0f) return false;
+            if (forceRemote && currentPhase != CombatActionPhase.Ready)
+            {
+                FinishCurrentAbility();
+            }
+            if (!forceRemote)
+            {
+                if (currentPhase != CombatActionPhase.Ready) return false;
+                if (HealthAndStatus != null && HealthAndStatus.IsIncapacitated) return false;
+                if (cooldownTimers[(int)slot] > 0f) return false;
+            }
+            else if (HealthAndStatus != null && HealthAndStatus.IsKO)
+            {
+                return false;
+            }
 
             DogAbilitySO ability = GetAbility(slot);
             if (ability == null) return false;
@@ -299,6 +310,16 @@ namespace Perretes.Combat
                     ability.ActiveDuration,
                     ability.RecoveryDuration
                 );
+            }
+            else if (ability.UseDebugGlitchAnimation && ProceduralAnimator != null)
+            {
+                ProceduralAnimator.TriggerDebugGlitchAnimation(
+                    ability.StartupDuration,
+                    ability.ActiveDuration,
+                    ability.RecoveryDuration
+                );
+                var ownVfx = GetComponent<Perretes.VFX.DogSmashVisualAgent>();
+                if (ownVfx != null) ownVfx.TriggerHitFlash(new Color(1.0f, 0.08f, 0.90f, 1f), 0.35f);
             }
             else if (ability.UseProceduralUniversalBite && ProceduralAnimator != null)
             {
@@ -414,6 +435,18 @@ namespace Perretes.Combat
                 return;
             }
 
+            // VFX cliente/servidor para la habilidad Easter-Egg "Error 404: Glitch" de Modelo_PruebaRig
+            if (currentAbility.UseDebugGlitchAnimation && !singleTriggerApplied)
+            {
+                singleTriggerApplied = true;
+                Perretes.VFX.DogDebugGlitchVfx.SpawnAt(transform.position + Vector3.up * 0.55f, currentAbility.HitboxRadius);
+                var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+                if (feelDir != null)
+                {
+                    feelDir.SpawnImpactSmokeBurst(transform.position + Vector3.up * 0.45f, Vector2.up, 8, 1.25f);
+                }
+            }
+
             // En Multijugador Online, SOLO el Servidor aplica dano/KO/estados autoritativos
             // (evita muertes falsas en clientes por latencia de red!)
             if (IsOnlineClientWithoutAuthority()) return;
@@ -448,9 +481,11 @@ namespace Perretes.Combat
 
                     Vector2 kb = new Vector2(dirX * currentAbility.KnockbackForce.x, currentAbility.KnockbackForce.y);
                     Vector3 contactPoint = Vector3.Lerp(hitboxCenter, targetCenter, 0.55f);
-                    Color hitAccent = currentAbility.InflictedStatus == DogStatusType.Sleep
-                        ? new Color(0.88f, 0.55f, 1.0f, 1f)
-                        : new Color(1.0f, 0.72f, 0.20f, 1f);
+                    Color hitAccent = currentAbility.UseDebugGlitchAnimation
+                        ? new Color(1.0f, 0.08f, 0.90f, 1f)
+                        : (currentAbility.InflictedStatus == DogStatusType.Sleep
+                            ? new Color(0.88f, 0.55f, 1.0f, 1f)
+                            : new Color(1.0f, 0.72f, 0.20f, 1f));
 
                     var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
                     if (feelDir != null)

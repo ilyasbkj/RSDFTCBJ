@@ -38,6 +38,12 @@ namespace Perretes.UI
         private GameObject spectatorBannerObj;
         private float spectatorPollTimer;
 
+        // Reloj de Combate + Banner de Muerte Subita (Primero a 3 golpes gana)
+        private GameObject matchTimerPanelObj;
+        private UnityEngine.UI.Image matchTimerBgImg;
+        private TextMeshProUGUI matchTimerTmp;
+        private TextMeshProUGUI suddenDeathScoresTmp;
+
         // Pantalla de Victoria + Eleccion/Votacion de Siguiente Mapa (Estilo Super Smash Bros.)
         private GameObject victoryPanelObj;
         private TextMeshProUGUI victoryHeadlineTmp;
@@ -70,6 +76,7 @@ namespace Perretes.UI
             }
 
             EnsureSpectatorAndVictoryPanels();
+            EnsureMatchTimerHud();
         }
 
         [ContextMenu("Construir/Reconstruir Canvas Editable")]
@@ -179,6 +186,8 @@ namespace Perretes.UI
                 UpdateSpectatorBannerState();
             }
 
+            UpdateMatchTimerHud();
+
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -257,6 +266,133 @@ namespace Perretes.UI
 
             if (spectatorBannerObj.activeSelf != showSpectator)
                 spectatorBannerObj.SetActive(showSpectator);
+        }
+
+        private void EnsureMatchTimerHud()
+        {
+            Transform existing = transform.Find("MatchTimerHudPanel");
+            if (existing != null)
+            {
+                matchTimerPanelObj = existing.gameObject;
+                matchTimerBgImg = existing.GetComponent<Image>();
+                matchTimerTmp = existing.Find("TimerText")?.GetComponent<TextMeshProUGUI>();
+                suddenDeathScoresTmp = existing.Find("SuddenDeathScores")?.GetComponent<TextMeshProUGUI>();
+                return;
+            }
+
+            matchTimerPanelObj = new GameObject("MatchTimerHudPanel", typeof(RectTransform), typeof(Image), typeof(Outline));
+            matchTimerPanelObj.transform.SetParent(transform, false);
+            var rt = matchTimerPanelObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -14f);
+            rt.sizeDelta = new Vector2(260f, 64f);
+
+            matchTimerBgImg = matchTimerPanelObj.GetComponent<Image>();
+            matchTimerBgImg.color = new Color(0.07f, 0.05f, 0.13f, 0.90f);
+            var outline = matchTimerPanelObj.GetComponent<Outline>();
+            outline.effectColor = ColInk;
+            outline.effectDistance = new Vector2(4f, -4f);
+
+            matchTimerTmp = PerretesCartoonUIArt.CreateTMP(
+                matchTimerPanelObj.transform, "TimerText", "02:00",
+                34f, TextAlignmentOptions.Center, ColGold,
+                PerretesCartoonUIArt.DisplayFont, addComicOutline: true);
+            var trt = matchTimerTmp.rectTransform;
+            trt.anchorMin = new Vector2(0f, 0.34f);
+            trt.anchorMax = new Vector2(1f, 1f);
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+
+            suddenDeathScoresTmp = PerretesCartoonUIArt.CreateTMP(
+                matchTimerPanelObj.transform, "SuddenDeathScores", "",
+                17f, TextAlignmentOptions.Center, Color.white,
+                PerretesCartoonUIArt.HeaderFont, addComicOutline: true);
+            var srt = suddenDeathScoresTmp.rectTransform;
+            srt.anchorMin = new Vector2(0f, 0f);
+            srt.anchorMax = new Vector2(1f, 0.42f);
+            srt.offsetMin = new Vector2(8f, 4f);
+            srt.offsetMax = new Vector2(-8f, 0f);
+            suddenDeathScoresTmp.gameObject.SetActive(false);
+
+            matchTimerPanelObj.SetActive(false);
+        }
+
+        private void UpdateMatchTimerHud()
+        {
+            if (matchTimerPanelObj == null) return;
+            var mm = PerretesMatchManager.Instance;
+            bool victoryOpen = victoryPanelObj != null && victoryPanelObj.activeSelf;
+
+            if (mm == null || victoryOpen || mm.CurrentMode == PerretesGameMode.Training || mm.CurrentMode == PerretesGameMode.None || mm.ActiveMatchTimeLimitSeconds <= 0)
+            {
+                if (matchTimerPanelObj.activeSelf) matchTimerPanelObj.SetActive(false);
+                return;
+            }
+
+            if (!matchTimerPanelObj.activeSelf) matchTimerPanelObj.SetActive(true);
+            var rt = matchTimerPanelObj.GetComponent<RectTransform>();
+
+            if (mm.IsSuddenDeathActive)
+            {
+                rt.sizeDelta = new Vector2(540f, 82f);
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 10f);
+                if (matchTimerBgImg != null)
+                    matchTimerBgImg.color = Color.Lerp(new Color(0.55f, 0.05f, 0.14f, 0.94f), new Color(0.14f, 0.05f, 0.24f, 0.94f), pulse);
+
+                if (matchTimerTmp != null)
+                {
+                    matchTimerTmp.fontSize = 26f;
+                    matchTimerTmp.color = Color.Lerp(ColGold, Color.white, pulse);
+                    matchTimerTmp.text = "¡MUERTE SÚBITA! PRIMERO A 3 GOLPES";
+                }
+
+                if (suddenDeathScoresTmp != null)
+                {
+                    if (!suddenDeathScoresTmp.gameObject.activeSelf) suddenDeathScoresTmp.gameObject.SetActive(true);
+                    var fighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+                    var sb = new System.Text.StringBuilder();
+                    for (int s = 1; s <= 4; s++)
+                    {
+                        for (int i = 0; i < fighters.Length; i++)
+                        {
+                            var f = fighters[i];
+                            if (f == null || f.IsTrainingDummy || f.IsKO || f.PlayerSlotIndex != s) continue;
+                            if (sb.Length > 0) sb.Append("   ·   ");
+                            int hits = mm.GetSuddenDeathHits(s);
+                            sb.Append($"P{s} {f.DisplayName}: {hits}/{PerretesMatchManager.SuddenDeathHitsToWin}");
+                            break;
+                        }
+                    }
+                    suddenDeathScoresTmp.text = sb.Length > 0 ? sb.ToString() : "P1: 0/3   ·   P2: 0/3";
+                }
+            }
+            else
+            {
+                rt.sizeDelta = new Vector2(210f, 58f);
+                if (suddenDeathScoresTmp != null && suddenDeathScoresTmp.gameObject.activeSelf)
+                    suddenDeathScoresTmp.gameObject.SetActive(false);
+
+                float rem = Mathf.Max(0f, mm.MatchTimeRemaining);
+                int totalSec = Mathf.CeilToInt(rem);
+                int mins = totalSec / 60;
+                int secs = totalSec % 60;
+                bool urgent = rem <= 10.5f;
+
+                if (matchTimerBgImg != null)
+                {
+                    matchTimerBgImg.color = urgent
+                        ? Color.Lerp(new Color(0.50f, 0.06f, 0.12f, 0.92f), new Color(0.12f, 0.04f, 0.10f, 0.92f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 12f))
+                        : new Color(0.07f, 0.05f, 0.13f, 0.88f);
+                }
+                if (matchTimerTmp != null)
+                {
+                    matchTimerTmp.fontSize = 34f;
+                    matchTimerTmp.color = urgent ? new Color(1f, 0.32f, 0.32f, 1f) : ColGold;
+                    matchTimerTmp.text = $"{mins:00}:{secs:00}";
+                }
+            }
         }
 
         private void HandleLocalMatchVictory(int winnerSlot, string winnerName, DogCharacterId winnerChar)

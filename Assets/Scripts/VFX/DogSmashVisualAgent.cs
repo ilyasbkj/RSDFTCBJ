@@ -26,6 +26,7 @@ namespace Perretes.VFX
         private static readonly int PropHitFlashColor = Shader.PropertyToID("_HitFlashColor");
         private static readonly int PropPlayerAccent = Shader.PropertyToID("_PlayerAccentColor");
         private static readonly int PropRingColor = Shader.PropertyToID("_RingColor");
+        private static readonly int PropShadowColor = Shader.PropertyToID("_ShadowColor");
 
         private static readonly Color[] SmashSlotColors =
         {
@@ -52,6 +53,7 @@ namespace Perretes.VFX
         private readonly List<Material[]> originalBodyMaterials = new List<Material[]>();
         private readonly List<Material[]> stealthGhostMaterials = new List<Material[]>();
         private bool stealthVisualActive;
+        private float stealthFootstepTimer;
         private MaterialPropertyBlock mpb;
 
         // Hit-Flash
@@ -658,11 +660,7 @@ namespace Perretes.VFX
         private void UpdateBlobShadow()
         {
             if (blobShadowTransform == null || blobShadowRenderer == null) return;
-            if (health != null && health.IsInvisible)
-            {
-                blobShadowRenderer.enabled = false;
-                return;
-            }
+            bool isInvisible = health != null && health.IsInvisible;
 
             Vector3 rayOrigin = transform.position + Vector3.up * 0.45f;
             float maxDist = 12f;
@@ -695,14 +693,41 @@ namespace Perretes.VFX
             float shrink = Mathf.Lerp(1.0f, 0.42f, Mathf.Clamp01(heightAboveFloor / 5.5f));
             float alpha = Mathf.Lerp(1.0f, 0.25f, Mathf.Clamp01(heightAboveFloor / 5.5f));
 
+            float stealthScale = isInvisible ? 0.78f : 1.0f;
             blobShadowTransform.position = new Vector3(transform.position.x, floorY + 0.018f, transform.position.z);
             blobShadowTransform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            blobShadowTransform.localScale = new Vector3(BlobShadowBaseWidth * shrink, BlobShadowBaseDepth * shrink, 1f);
+            blobShadowTransform.localScale = new Vector3(BlobShadowBaseWidth * shrink * stealthScale, BlobShadowBaseDepth * shrink * stealthScale, 1f);
 
             blobShadowRenderer.GetPropertyBlock(blobMpb);
-            Color slotCol = CurrentSlotColor;
-            slotCol.a = 0.42f * alpha;
-            blobMpb.SetColor(PropRingColor, slotCol);
+            if (isInvisible)
+            {
+                // Pista sutil para contrajuego: oscurece suavemente el suelo bajo sus patas (sin aro de color P1/P2)
+                blobMpb.SetColor(PropRingColor, new Color(0f, 0f, 0f, 0f));
+                blobMpb.SetColor(PropShadowColor, new Color(0.03f, 0.02f, 0.06f, 0.24f * alpha));
+
+                // Y si corre/camina en el suelo invisible, suelta ligeras pisadas de polvo para poder intuir por donde va!
+                if (movement != null && movement.IsGroundedForAnimation && Mathf.Abs(movement.Velocity.x) > 0.45f)
+                {
+                    stealthFootstepTimer -= Time.deltaTime;
+                    if (stealthFootstepTimer <= 0f)
+                    {
+                        stealthFootstepTimer = Mathf.Abs(movement.Velocity.x) > 4.5f ? 0.14f : 0.22f;
+                        var dir = SmashVisualFeelDirector.EnsureInstance();
+                        if (dir != null)
+                        {
+                            Vector3 stepPos = new Vector3(transform.position.x, floorY + 0.04f, transform.position.z);
+                            dir.SpawnImpactSmokeBurst(stepPos, new Vector2(-Mathf.Sign(movement.Velocity.x) * 0.4f, 0.9f), 2, 0.32f);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                Color slotCol = CurrentSlotColor;
+                slotCol.a = 0.42f * alpha;
+                blobMpb.SetColor(PropRingColor, slotCol);
+                blobMpb.SetColor(PropShadowColor, new Color(0.05f, 0.04f, 0.10f, 0.56f * alpha));
+            }
             blobShadowRenderer.SetPropertyBlock(blobMpb);
         }
 
@@ -885,8 +910,16 @@ namespace Perretes.VFX
             originalBodyMaterials.Clear();
             stealthGhostMaterials.Clear();
 
-            Shader ghostShader = Shader.Find("Perretes/SmashStealthGhost");
-            if (ghostShader == null) ghostShader = Shader.Find("Universal Render Pipeline/Unlit");
+            // Cargar primero el material plantilla desde Resources/SmashVFX para que Unity SIEMPRE incluya
+            // el shader Perretes/SmashStealthGhost en cualquier Build .exe!
+            Material templateMat = Resources.Load<Material>("SmashVFX/Mat_SmashStealthGhost");
+            Shader ghostShader = templateMat != null ? templateMat.shader : Shader.Find("Perretes/SmashStealthGhost");
+            bool usingFallbackUnlit = false;
+            if (ghostShader == null)
+            {
+                ghostShader = Shader.Find("Universal Render Pipeline/Unlit");
+                usingFallbackUnlit = true;
+            }
 
             for (int i = 0; i < bodyRenderers.Count; i++)
             {
@@ -898,7 +931,18 @@ namespace Perretes.VFX
                 for (int m = 0; m < orig.Length; m++)
                 {
                     Material src = orig[m];
-                    Material gm = new Material(ghostShader);
+                    Material gm = templateMat != null ? new Material(templateMat) : new Material(ghostShader);
+                    if (usingFallbackUnlit)
+                    {
+                        // Configurar URP/Unlit como Transparente real por si alguna vez faltara el shader custom
+                        gm.SetFloat("_Surface", 1f);
+                        gm.SetFloat("_Blend", 0f);
+                        gm.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        gm.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        gm.SetInt("_ZWrite", 0);
+                        gm.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        gm.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                    }
                     if (src != null)
                     {
                         string texProp = src.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
@@ -933,20 +977,40 @@ namespace Perretes.VFX
 
                 bool isOwner = IsLocalOwnerForStealth();
                 bool sharedLocal = IsSharedScreenLocalVs();
-                // Online Owner / Entrenamiento: claramente visible (0.60) con borde cian brillante;
-                // Rivales Online: casi invisible (0.08); Local 2P pantalla compartida: muy translucido (0.14)
-                float targetAlpha = isOwner && !sharedLocal ? 0.60f : (sharedLocal ? 0.14f : 0.08f);
-                float rimInt = isOwner && !sharedLocal ? 1.75f : (sharedLocal ? 0.75f : 0.45f);
+                // Rivales Online: 100% COMPLETAMENTE INVISIBLE (solo pistas sutiles de pisadas de polvo + leve sombra en el suelo!)
+                // Owner Online / Entrenamiento: claramente visible (0.50) con borde cian brillante + etiqueta "INVISIBLE".
+                // Local 2P pantalla compartida: muy translucido (0.08) + pistas de pisadas/sombra.
+                bool completelyHiddenForRival = !isOwner && !sharedLocal;
+                float targetAlpha = isOwner && !sharedLocal ? 0.50f : 0.08f;
+                float rimInt = isOwner && !sharedLocal ? 2.15f : 0.45f;
 
                 for (int i = 0; i < bodyRenderers.Count; i++)
                 {
                     Renderer r = bodyRenderers[i];
                     if (r == null || i >= stealthGhostMaterials.Count) continue;
+
+                    if (completelyHiddenForRival)
+                    {
+                        r.enabled = false;
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        continue;
+                    }
+
+                    r.enabled = true;
                     Material[] ghosts = stealthGhostMaterials[i];
                     for (int m = 0; m < ghosts.Length; m++)
                     {
                         if (ghosts[m] == null) continue;
-                        if (ghosts[m].HasProperty("_StealthAlpha")) ghosts[m].SetFloat("_StealthAlpha", targetAlpha);
+                        if (ghosts[m].HasProperty("_StealthAlpha"))
+                        {
+                            ghosts[m].SetFloat("_StealthAlpha", targetAlpha);
+                        }
+                        else if (ghosts[m].HasProperty("_BaseColor"))
+                        {
+                            Color c = ghosts[m].GetColor("_BaseColor");
+                            c.a = targetAlpha;
+                            ghosts[m].SetColor("_BaseColor", c);
+                        }
                         if (ghosts[m].HasProperty("_GhostRimIntensity")) ghosts[m].SetFloat("_GhostRimIntensity", rimInt);
                     }
                     r.sharedMaterials = ghosts;
@@ -960,6 +1024,7 @@ namespace Perretes.VFX
                 {
                     Renderer r = bodyRenderers[i];
                     if (r == null || i >= originalBodyMaterials.Count) continue;
+                    r.enabled = true;
                     r.sharedMaterials = originalBodyMaterials[i];
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 }

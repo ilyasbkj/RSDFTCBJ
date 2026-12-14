@@ -1342,7 +1342,7 @@ MonoBehaviour:
   PlayerSlotIndex: 1
   Profile: {fileID: 11400000, guid: b9100bf05af7d964980113ecd67996fc, type: 2}
   FallbackFighterName: Modelo_PruebaRig
-  FallbackAccentColor: {r: 0.92, g: 0.25, b: 0.28, a: 1}
+  FallbackAccentColor: {r: 1, g: 0.08, b: 0.88, a: 1}
   IsTrainingDummy: 0
   DummyAutoResetDelay: 4.5
   DummyKORespawnDelay: 1.6
@@ -1366,7 +1366,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Profile: {fileID: 11400000, guid: b9100bf05af7d964980113ecd67996fc, type: 2}
   BasicAttackOverride: {fileID: 0}
-  SpecialAbilityOverride: {fileID: 0}
+  SpecialAbilityOverride: {fileID: 11400000, guid: 7030ae59ae370344c8e1691dbf260d04, type: 2}
   HealAbilityOverride: {fileID: 0}
   Movement: {fileID: 3735488787173846972}
   HealthAndStatus: {fileID: 978897821485246957}
@@ -1405,7 +1405,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  GlobalObjectIdHash: 873591224
+  GlobalObjectIdHash: 973214306
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0

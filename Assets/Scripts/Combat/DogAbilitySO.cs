@@ -120,6 +120,8 @@ namespace Perretes.Combat
         public bool UseProceduralUniversalBite = false;
         [Tooltip("Activalo para la habilidad de Nordin: mira a camara, saca el plano Prop_JuguetitoEscondite delante de la cara y se vuelve invisible.")]
         public bool UseNordinToyHideAnimation = false;
+        [Tooltip("Activalo para la habilidad Easter-Egg de Modelo_PruebaRig: T-Pose glitch de depuracion con pantallazo magenta y ejes 3D.")]
+        public bool UseDebugGlitchAnimation = false;
         [Tooltip("Arrastra aqui tu AnimationClip manual (.anim). Si esta vacio, usa la animacion procedural o postura base.")]
         public AnimationClip Clip;
         [Tooltip("Si esta activo, los huesos que NO mueve el AnimationClip siguen haciendo la animacion procedural de caminar/correr/saltar (ideal para curarse en movimiento).")]

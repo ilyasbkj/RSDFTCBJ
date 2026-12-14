@@ -42,6 +42,7 @@ namespace Perretes.Combat
         private float koTimer;
 
         // Eventos para el HUD estilo Smash Bros y efectos visuales
+        public static event Action<DogHealthAndStatus, GameObject, float> OnAnyFighterDamaged;
         public event Action<DogHealthAndStatus> OnHealthChanged;
         public event Action<DogHealthAndStatus, float> OnDamaged;
         public event Action<DogHealthAndStatus, float> OnHealed;
@@ -169,6 +170,7 @@ namespace Perretes.Combat
             }
 
             OnDamaged?.Invoke(this, amount);
+            OnAnyFighterDamaged?.Invoke(this, attacker, amount);
             OnHealthChanged?.Invoke(this);
 
             if (currentHealth <= 0f)

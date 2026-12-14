@@ -18,7 +18,7 @@ MonoBehaviour:
   StartupDuration: 0.22
   ActiveDuration: 0.25
   RecoveryDuration: 0.28
-  Cooldown: 5
+  Cooldown: 12
   LockMovement: 1
   EffectType: 1
   Damage: 6
@@ -26,12 +26,35 @@ MonoBehaviour:
   KnockbackForce: {x: 1.2, y: 0.8}
   HitboxLocalOffset: {x: 0, y: 0.45, z: 1.15}
   HitboxRadius: 2.35
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.36, z: 0.55}
+  AimAssistConeDegrees: 28
+  AimAssistInitialStrength: 0.55
+  AimAssistMaxRange: 11
+  ProjectileLifetime: 2.6
+  ProjectileVariants: []
   InflictedStatus: 1
   StatusDuration: 3
+  InvisibilityDuration: 5
   UseProceduralUniversalBite: 0
+  UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
   Clip: {fileID: 7400000, guid: 029ba59ec377fae41aee1158b6e46f52, type: 2}
+  BlendClipWithLocomotion: 0
   BlendInTime: 0.07
   BlendOutTime: 0.1
+  CachedClipBonePaths:
+  - Dog_Armature/Dog_Root/Dog_Pelvis
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_BackUpperLeg_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_BackUpperLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R/Dog_FrontPaw_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck/Dog_Head/Dog_Jaw
   PropSocket: 2
   PropPrefab: {fileID: 0}
   CastSound: {fileID: 0}

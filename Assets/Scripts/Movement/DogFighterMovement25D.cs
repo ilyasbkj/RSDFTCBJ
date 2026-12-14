@@ -179,10 +179,16 @@ namespace Perretes.Movement
         /// <summary>True si este perro representa a un jugador remoto en Online (su posicion llega por red).</summary>
         public bool IsRemoteNetworkProxy { get; set; }
 
+        private Vector3 lastReceivedNetPos;
+        private bool hasReceivedNetPos;
+        private float timeSinceNetPacket;
+
         /// <summary>Actualiza el estado de movimiento de un jugador remoto para que su IK procedural anime localmente.</summary>
         public void ApplyRemoteNetworkMotion(Vector3 targetPos, Vector2 vel, bool grounded, bool dashing, bool crouching, bool fastFalling, int facingSign, float dt)
         {
-            currentVelocity = vel;
+            // En suelo, anular cualquier velocidad Y negativa (empuje de CharacterController) para no hundir al perro bajo el suelo
+            float cleanVelY = grounded && vel.y < 0f ? 0f : vel.y;
+            currentVelocity = new Vector2(vel.x, cleanVelY);
             isGrounded = grounded;
             isDashing = dashing;
             isCrouching = crouching;
@@ -193,19 +199,59 @@ namespace Perretes.Movement
             {
                 controller.enabled = false;
             }
-            // Prediccion ligera por velocidad + suavizado exponencial independiente de FPS (evita tirones y lag visual)
-            Vector3 predicted = targetPos + new Vector3(vel.x, vel.y, 0f) * 0.025f;
+
+            if (!hasReceivedNetPos)
+            {
+                hasReceivedNetPos = true;
+                lastReceivedNetPos = targetPos;
+                timeSinceNetPacket = 0f;
+                transform.position = targetPos;
+                currentYaw = GetTargetYawForFacing(FacingSign);
+                ApplyVisualRotationImmediate();
+                return;
+            }
+
+            if ((targetPos - lastReceivedNetPos).sqrMagnitude > 0.000001f)
+            {
+                lastReceivedNetPos = targetPos;
+                timeSinceNetPacket = 0f;
+            }
+            else
+            {
+                timeSinceNetPacket = Mathf.Min(timeSinceNetPacket + dt, 0.06f);
+            }
+
+            // Extrapolacion acotada al tiempo real desde el ultimo paquete (max 35ms) y NUNCA en Y cuando esta en el suelo
+            float lead = Mathf.Min(timeSinceNetPacket, 0.035f);
+            Vector3 predicted = new Vector3(
+                targetPos.x + vel.x * lead,
+                grounded ? targetPos.y : (targetPos.y + cleanVelY * lead),
+                targetPos.z
+            );
+
             float distSq = (predicted - transform.position).sqrMagnitude;
-            if (distSq > 20f)
+            if (distSq > 16f)
             {
                 transform.position = targetPos;
             }
             else
             {
-                float t = 1f - Mathf.Exp(-24f * dt);
-                transform.position = Vector3.Lerp(transform.position, predicted, t);
+                float tx = 1f - Mathf.Exp(-26f * dt);
+                float ty = 1f - Mathf.Exp(-30f * dt);
+                Vector3 cur = transform.position;
+                float nextX = Mathf.Lerp(cur.x, predicted.x, tx);
+                float nextY = Mathf.Lerp(cur.y, predicted.y, ty);
+                if (grounded && nextY < targetPos.y)
+                {
+                    nextY = targetPos.y;
+                }
+                transform.position = new Vector3(nextX, nextY, targetPos.z);
             }
-            SmoothVisualTurnaround(dt);
+
+            if (!IsMovementLocked)
+            {
+                SmoothVisualTurnaround(dt);
+            }
         }
 
         private void Update()

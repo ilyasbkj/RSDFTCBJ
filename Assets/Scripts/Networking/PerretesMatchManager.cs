@@ -165,14 +165,101 @@ namespace Perretes.Networking
         {
             if (Instance == this)
             {
+                DogHealthAndStatus.OnAnyFighterDamaged -= HandleAnyFighterDamagedForSuddenDeath;
                 SceneManager.sceneLoaded -= HandleUnitySceneLoaded;
                 UnregisterNetworkCallbacks();
                 Instance = null;
             }
         }
 
+        // =====================================================================
+        // TIEMPO LIMITE DE COMBATE + MUERTE SUBITA (PRIMERO A 3 GOLPES GANA)
+        // =====================================================================
+        public const int SuddenDeathHitsToWin = 3;
+        public int ConfiguredMatchTimeLimitSeconds = 120; // 0 = Sin limite
+
+        private float localMatchTimeRemaining = 120f;
+        private bool localSuddenDeathActive;
+        private readonly int[] localSuddenDeathHits = new int[5]; // indices 1..4
+        private float clockNetSyncTimer;
+        private bool suddenDeathHookRegistered;
+
+        public int ActiveMatchTimeLimitSeconds
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.MatchTimeLimitSeconds.Value;
+                }
+                return ConfiguredMatchTimeLimitSeconds;
+            }
+        }
+
+        public float MatchTimeRemaining
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.MatchTimeRemaining.Value;
+                }
+                return localMatchTimeRemaining;
+            }
+        }
+
+        public bool IsSuddenDeathActive
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.SuddenDeathActive.Value;
+                }
+                return localSuddenDeathActive;
+            }
+        }
+
+        public int GetSuddenDeathHits(int slotIndex)
+        {
+            if (slotIndex < 1 || slotIndex > 4) return 0;
+            if (CurrentMode == PerretesGameMode.OnlineClient &&
+                PerretesOnlineLobbyState.Instance != null &&
+                PerretesOnlineLobbyState.Instance.IsSpawned)
+            {
+                return PerretesOnlineLobbyState.Instance.GetSyncedSuddenDeathHits(slotIndex);
+            }
+            return localSuddenDeathHits[slotIndex];
+        }
+
+        public void SetConfiguredMatchTimeLimit(int seconds)
+        {
+            ConfiguredMatchTimeLimitSeconds = Mathf.Max(0, seconds);
+            if (PerretesOnlineLobbyState.Instance != null &&
+                PerretesOnlineLobbyState.Instance.IsSpawned &&
+                PerretesOnlineLobbyState.Instance.IsServer)
+            {
+                PerretesOnlineLobbyState.Instance.ServerSetMatchTimeLimit(ConfiguredMatchTimeLimitSeconds);
+            }
+        }
+
+        private void EnsureSuddenDeathDamageHook()
+        {
+            if (suddenDeathHookRegistered) return;
+            DogHealthAndStatus.OnAnyFighterDamaged += HandleAnyFighterDamagedForSuddenDeath;
+            suddenDeathHookRegistered = true;
+        }
+
         private void Update()
         {
+            EnsureSuddenDeathDamageHook();
+            MonitorMatchTimerAndSuddenDeath();
             MonitorMatchVictoryCondition();
         }
 
@@ -181,6 +268,112 @@ namespace Perretes.Networking
             matchVictoryDeclared = false;
             victoryDelayTimer = 0f;
             matchVictoryPollTimer = 0f;
+            localMatchTimeRemaining = Mathf.Max(0, ConfiguredMatchTimeLimitSeconds);
+            localSuddenDeathActive = false;
+            for (int i = 0; i < localSuddenDeathHits.Length; i++) localSuddenDeathHits[i] = 0;
+            clockNetSyncTimer = 0f;
+            PushMatchClockToNetwork();
+        }
+
+        private void PushMatchClockToNetwork()
+        {
+            if (CurrentMode != PerretesGameMode.OnlineHost) return;
+            var lobby = PerretesOnlineLobbyState.Instance;
+            if (lobby != null && lobby.IsSpawned && lobby.IsServer)
+            {
+                lobby.ServerUpdateMatchClock(
+                    localMatchTimeRemaining,
+                    localSuddenDeathActive,
+                    localSuddenDeathHits[1],
+                    localSuddenDeathHits[2],
+                    localSuddenDeathHits[3],
+                    localSuddenDeathHits[4]
+                );
+            }
+        }
+
+        private void MonitorMatchTimerAndSuddenDeath()
+        {
+            if (matchVictoryDeclared) return;
+            if (ConfiguredMatchTimeLimitSeconds <= 0) return;
+            if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
+
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || IsMainMenuScene(active.name)) return;
+
+            var nm = NetworkManager.Singleton;
+            if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
+
+            if (!localSuddenDeathActive)
+            {
+                localMatchTimeRemaining = Mathf.Max(0f, localMatchTimeRemaining - Time.deltaTime);
+                if (localMatchTimeRemaining <= 0f)
+                {
+                    localSuddenDeathActive = true;
+                    for (int i = 0; i < localSuddenDeathHits.Length; i++) localSuddenDeathHits[i] = 0;
+                    PushMatchClockToNetwork();
+                }
+            }
+
+            clockNetSyncTimer -= Time.unscaledDeltaTime;
+            if (clockNetSyncTimer <= 0f)
+            {
+                clockNetSyncTimer = 0.15f;
+                PushMatchClockToNetwork();
+            }
+        }
+
+        private void HandleAnyFighterDamagedForSuddenDeath(DogHealthAndStatus victim, GameObject attackerGo, float damageAmount)
+        {
+            if (!localSuddenDeathActive || matchVictoryDeclared) return;
+            if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
+
+            var nm = NetworkManager.Singleton;
+            if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
+
+            if (victim == null || victim.IsTrainingDummy || attackerGo == null) return;
+            var attackerHp = attackerGo.GetComponentInParent<DogHealthAndStatus>();
+            if (attackerHp == null || attackerHp == victim || attackerHp.IsKO || attackerHp.IsTrainingDummy) return;
+
+            int slot = Mathf.Clamp(attackerHp.PlayerSlotIndex, 1, 4);
+            localSuddenDeathHits[slot] = Mathf.Min(localSuddenDeathHits[slot] + 1, SuddenDeathHitsToWin);
+
+            if (localSuddenDeathHits[slot] >= SuddenDeathHitsToWin)
+            {
+                // Marcar victoria ANTES de aplicar K.O. para evitar recursion infinita en OnAnyFighterDamaged!
+                matchVictoryDeclared = true;
+                PushMatchClockToNetwork();
+
+                // ¡PRIMER JUGADOR EN PEGAR 3 GOLPES GANA LA MUERTE SUBITA!
+                var allFighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+                for (int i = 0; i < allFighters.Length; i++)
+                {
+                    DogHealthAndStatus f = allFighters[i];
+                    if (f == null || f == attackerHp || f.IsKO || f.IsTrainingDummy) continue;
+                    float dirX = f.transform.position.x >= attackerHp.transform.position.x ? 1f : -1f;
+                    f.TakeDamage(9999f, new Vector2(dirX * 14f, 10f), attackerGo);
+                }
+
+                string winnerName = attackerHp.DisplayName;
+                DogCharacterId winnerChar = InferCharacterIdFromName(winnerName);
+
+                if (CurrentMode == PerretesGameMode.OnlineHost)
+                {
+                    if (PerretesOnlineLobbyState.Instance == null || !PerretesOnlineLobbyState.Instance.IsSpawned)
+                    {
+                        SpawnOnlineLobbyStateObject();
+                    }
+                    if (PerretesOnlineLobbyState.Instance != null && PerretesOnlineLobbyState.Instance.IsSpawned)
+                    {
+                        PerretesOnlineLobbyState.Instance.ServerAnnounceMatchVictory(slot, winnerName, winnerChar);
+                    }
+                }
+
+                OnMatchVictory?.Invoke(slot, winnerName, winnerChar);
+                return;
+            }
+
+            PushMatchClockToNetwork();
         }
 
         private void MonitorMatchVictoryCondition()
@@ -994,7 +1187,12 @@ namespace Perretes.Networking
             int slot = clientSlotAssignments.TryGetValue(clientId, out int s) ? s : AllocateFreeSlot();
 
             GameObject prefab = GetPrefabForCharacter(chosen);
-            if (prefab == null) return;
+            if (prefab == null || prefab.GetComponent<NetworkObject>() == null)
+            {
+                Debug.LogError($"[PerretesMatchManager] El prefab de '{chosen}' no tiene NetworkObject (no es un NetFighter). Usando fallback valido para evitar que el Host controle dos perros!");
+                prefab = GetPrefabForCharacter(DogCharacterId.Lola);
+                if (prefab == null || prefab.GetComponent<NetworkObject>() == null) return;
+            }
 
             float planeZ = StageBounds != null ? StageBounds.FightPlaneZ : 0f;
             float spawnX = SpawnPositionsX[Mathf.Clamp(slot - 1, 0, SpawnPositionsX.Length - 1)];
@@ -1019,6 +1217,12 @@ namespace Perretes.Networking
             }
 
             var netObj = go.GetComponent<NetworkObject>();
+            if (netObj == null)
+            {
+                Debug.LogError($"[PerretesMatchManager] NetworkObject faltante en {go.name}. Cancelando spawn.");
+                Destroy(go);
+                return;
+            }
             netObj.SpawnAsPlayerObject(clientId, destroyWithScene: true);
             spawnedOnlineClients.Add(clientId);
 
