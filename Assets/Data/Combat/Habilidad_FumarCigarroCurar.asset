@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_FumarCigarroCurar
+  m_EditorClassIdentifier: 
+  AbilityName: Cigarrillo
+  Description: Se fuma un cigarro tranquilamente y recupera 25 puntos de vida.
+  UiBadgeColor: {r: 0.14, g: 0.78, b: 0.46, a: 1}
+  StartupDuration: 0.5
+  ActiveDuration: 0.16
+  RecoveryDuration: 0.2
+  Cooldown: 6
+  LockMovement: 0
+  EffectType: 2
+  Damage: 0
+  HealAmount: 25
+  KnockbackForce: {x: 0, y: 0}
+  HitboxLocalOffset: {x: 0, y: 0, z: 0}
+  HitboxRadius: 0.4
+  InflictedStatus: 0
+  StatusDuration: 0
+  UseProceduralUniversalBite: 0
+  Clip: {fileID: 7400000, guid: 71777eec488cb064c83691c1f4eb11bf, type: 2}
+  BlendClipWithLocomotion: 1
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths:
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R/Dog_FrontPaw_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck/Dog_Head
+  - PorroPivot
+  PropSocket: 1
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

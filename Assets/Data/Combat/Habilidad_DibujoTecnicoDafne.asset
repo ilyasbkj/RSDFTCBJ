@@ -1,0 +1,88 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_DibujoTecnicoDafne
+  m_EditorClassIdentifier: 
+  AbilityName: "Dibujo T\xE9cnico"
+  Description: "Lanza Escuadra, Cartab\xF3n y Regla hacia donde miras (W/S o Flechas
+    inclinan el tiro) con ligera asistencia de punter\xEDa."
+  UiBadgeColor: {r: 0.09, g: 0.76, b: 0.38, a: 0.30588236}
+  StartupDuration: 0.07
+  ActiveDuration: 0.08
+  RecoveryDuration: 0.16
+  Cooldown: 0.85
+  LockMovement: 0
+  EffectType: 3
+  Damage: 11
+  HealAmount: 0
+  KnockbackForce: {x: 4.2, y: 2.4}
+  HitboxLocalOffset: {x: 0, y: 0.45, z: 0.72}
+  HitboxRadius: 0.65
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.34, z: 0.52}
+  AimAssistConeDegrees: 28
+  AimAssistInitialStrength: 0.55
+  AimAssistMaxRange: 11.5
+  ProjectileLifetime: 2.6
+  ProjectileVariants:
+  - VariantName: Escuadra
+    ProjectilePrefab: {fileID: 2525619674133709867, guid: 9b55ef047828c474d9812c1c576cf372, type: 3}
+    Speed: 11.8
+    BasePitchOffsetDeg: 4
+    Gravity: 1.4
+    HomingTurnRateDeg: 48
+    HomingDuration: 0.55
+    SpinInFlight: 1
+    SpinSpeedDeg: 720
+    DamageOverride: 11
+    KnockbackOverride: {x: 4.2, y: 2.6}
+    HitRadius: 0.24
+    TrailColor: {r: 0.1, g: 0.85, b: 0.44, a: 1}
+  - VariantName: "Cartab\xF3n"
+    ProjectilePrefab: {fileID: 3494253836870319522, guid: cb5d9892a8c600841b4d4ff4c2c6d408, type: 3}
+    Speed: 9.8
+    BasePitchOffsetDeg: 14
+    Gravity: 6.2
+    HomingTurnRateDeg: 56
+    HomingDuration: 0.6
+    SpinInFlight: 1
+    SpinSpeedDeg: 540
+    DamageOverride: 14
+    KnockbackOverride: {x: 3.8, y: 4.4}
+    HitRadius: 0.27
+    TrailColor: {r: 0.06, g: 0.72, b: 0.36, a: 1}
+  - VariantName: Regla
+    ProjectilePrefab: {fileID: 6463935166297535994, guid: a972ecf7505f15842868228e5a90a190, type: 3}
+    Speed: 15.2
+    BasePitchOffsetDeg: 1.5
+    Gravity: 0.35
+    HomingTurnRateDeg: 32
+    HomingDuration: 0.4
+    SpinInFlight: 0
+    SpinSpeedDeg: 0
+    DamageOverride: 10
+    KnockbackOverride: {x: 5.4, y: 1.8}
+    HitRadius: 0.22
+    TrailColor: {r: 0.24, g: 0.96, b: 0.56, a: 1}
+  InflictedStatus: 0
+  StatusDuration: 0
+  UseProceduralUniversalBite: 0
+  Clip: {fileID: 0}
+  BlendClipWithLocomotion: 0
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths: []
+  PropSocket: 0
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

@@ -1,0 +1,219 @@
+using Perretes.Combat;
+using Perretes.Movement;
+using Perretes.UI;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Perretes.Networking
+{
+    /// <summary>
+    /// Componente Netcode for GameObjects (NGO) que sincroniza cualquier perro luchador en Online:
+    ///   - Movimiento compacto escrito por el Owner (0ms de lag local, interpolacion suave en remotos
+    ///     donde DogProceduralAnimator25D calcula las 4 patas e IK localmente sin gastar ancho de banda).
+    ///   - Vida, estados (Dormido/Aturdido), KO y slot P1..P4 autoritativos desde el Host/Servidor.
+    ///   - Disparos de habilidades y animaciones sincronizados por RPC para que ambos vean el Porro/Libro/Mordisco.
+    /// </summary>
+    [RequireComponent(typeof(NetworkObject))]
+    public class DogNetworkFighter : NetworkBehaviour
+    {
+        // Estado de movimiento compacto escrito por el propietario del perro
+        private readonly NetworkVariable<Vector3> netPosition = new NetworkVariable<Vector3>(
+            Vector3.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<Vector2> netVelocity = new NetworkVariable<Vector2>(
+            Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<sbyte> netFacingSign = new NetworkVariable<sbyte>(
+            1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<byte> netMotionFlags = new NetworkVariable<byte>(
+            1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        // Estado de combate autoritativo (escrito solo por el Host/Servidor)
+        public readonly NetworkVariable<int> NetPlayerSlot = new NetworkVariable<int>(
+            1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> netHealth = new NetworkVariable<float>(
+            100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> netMaxHealth = new NetworkVariable<float>(
+            100f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<byte> netStatus = new NetworkVariable<byte>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> netStatusTime = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> netIsKO = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<Vector2> netKODir = new NetworkVariable<Vector2>(
+            new Vector2(0.8f, 0.6f), NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        private DogFighterMovement25D movement;
+        private DogHealthAndStatus health;
+        private DogCombatController combat;
+        private bool suppressLocalAbilityBroadcast;
+
+        private void Awake()
+        {
+            movement = GetComponent<DogFighterMovement25D>();
+            health = GetComponent<DogHealthAndStatus>();
+            combat = GetComponent<DogCombatController>();
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+
+            if (movement != null)
+            {
+                movement.IsPlayerControlled = IsOwner;
+                movement.IsRemoteNetworkProxy = !IsOwner;
+                movement.InputScheme = DogFighterMovement25D.FighterInputScheme.AllDevices;
+            }
+
+            if (health != null)
+            {
+                health.IsTrainingDummy = false;
+                health.PlayerSlotIndex = Mathf.Clamp(NetPlayerSlot.Value, 1, 4);
+                NetPlayerSlot.OnValueChanged += (_, newSlot) =>
+                {
+                    if (health != null) health.PlayerSlotIndex = Mathf.Clamp(newSlot, 1, 4);
+                    if (SmashFighterHUD.Instance != null) SmashFighterHUD.Instance.RefreshFighters();
+                };
+
+                if (IsServer)
+                {
+                    netMaxHealth.Value = health.MaxHealth;
+                    netHealth.Value = health.CurrentHealth;
+                    health.OnHealthChanged += PushServerHealthToNetwork;
+                    health.OnStatusChanged += PushServerStatusToNetwork;
+                }
+                else
+                {
+                    netHealth.OnValueChanged += (_, _) => PullHealthFromNetwork();
+                    netStatus.OnValueChanged += (_, _) => PullHealthFromNetwork();
+                    netIsKO.OnValueChanged += (_, _) => PullHealthFromNetwork();
+                    netKODir.OnValueChanged += (_, dir) =>
+                    {
+                        if (health != null) health.SetLastKnockbackDir(dir);
+                    };
+                    PullHealthFromNetwork();
+                }
+            }
+
+            if (combat != null && IsOwner)
+            {
+                combat.OnAbilityTriggered += HandleLocalOwnerAbilityTriggered;
+            }
+
+            if (IsOwner)
+            {
+                netPosition.Value = transform.position;
+                netFacingSign.Value = (sbyte)(movement != null ? movement.CurrentFacingSign : 1);
+            }
+
+            if (SmashFighterHUD.Instance != null)
+            {
+                SmashFighterHUD.Instance.RefreshFighters();
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (health != null && IsServer)
+            {
+                health.OnHealthChanged -= PushServerHealthToNetwork;
+                health.OnStatusChanged -= PushServerStatusToNetwork;
+            }
+            if (combat != null)
+            {
+                combat.OnAbilityTriggered -= HandleLocalOwnerAbilityTriggered;
+            }
+            base.OnNetworkDespawn();
+        }
+
+        private void Update()
+        {
+            if (!IsSpawned || movement == null) return;
+            // Si el perro esta en K.O. volando fuera de la arena, dejar que DogSmashVisualAgent anime el vuelo localmente sin pelear con la posicion de red
+            if (health != null && health.IsKO) return;
+
+            if (IsOwner)
+            {
+                netPosition.Value = transform.position;
+                netVelocity.Value = movement.Velocity;
+                netFacingSign.Value = (sbyte)movement.CurrentFacingSign;
+
+                byte flags = 0;
+                if (movement.IsGroundedForAnimation) flags |= 1;
+                if (movement.IsDashing) flags |= 2;
+                if (movement.IsCrouching) flags |= 4;
+                if (movement.IsFastFalling) flags |= 8;
+                netMotionFlags.Value = flags;
+            }
+            else
+            {
+                byte flags = netMotionFlags.Value;
+                bool grounded = (flags & 1) != 0;
+                bool dashing = (flags & 2) != 0;
+                bool crouching = (flags & 4) != 0;
+                bool fastFalling = (flags & 8) != 0;
+
+                movement.ApplyRemoteNetworkMotion(
+                    netPosition.Value,
+                    netVelocity.Value,
+                    grounded,
+                    dashing,
+                    crouching,
+                    fastFalling,
+                    netFacingSign.Value,
+                    Time.deltaTime
+                );
+            }
+        }
+
+        private void PushServerHealthToNetwork(DogHealthAndStatus h)
+        {
+            if (!IsServer || !IsSpawned) return;
+            netMaxHealth.Value = h.MaxHealth;
+            netHealth.Value = h.CurrentHealth;
+            if (h.IsKO) netKODir.Value = h.LastKnockbackDir;
+            netIsKO.Value = h.IsKO;
+        }
+
+        private void PushServerStatusToNetwork(DogHealthAndStatus h, DogStatusType st, float rem)
+        {
+            if (!IsServer || !IsSpawned) return;
+            netStatus.Value = (byte)st;
+            netStatusTime.Value = rem;
+        }
+
+        private void PullHealthFromNetwork()
+        {
+            if (IsServer || health == null) return;
+            health.SetLastKnockbackDir(netKODir.Value);
+            health.ApplyNetworkStateFromServer(
+                netHealth.Value,
+                netMaxHealth.Value,
+                (DogStatusType)netStatus.Value,
+                netStatusTime.Value,
+                netIsKO.Value
+            );
+        }
+
+        private void HandleLocalOwnerAbilityTriggered(DogAbilitySlot slot)
+        {
+            if (suppressLocalAbilityBroadcast || !IsSpawned) return;
+            BroadcastAbilityServerRpc((byte)slot);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void BroadcastAbilityServerRpc(byte slotByte)
+        {
+            PlayRemoteAbilityClientRpc(slotByte);
+        }
+
+        [Rpc(SendTo.NotOwner)]
+        private void PlayRemoteAbilityClientRpc(byte slotByte)
+        {
+            if (combat == null) return;
+            suppressLocalAbilityBroadcast = true;
+            combat.TryStartAbility((DogAbilitySlot)slotByte);
+            suppressLocalAbilityBroadcast = false;
+        }
+    }
+}

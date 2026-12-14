@@ -1,0 +1,251 @@
+using System;
+using Perretes.Movement;
+using Perretes.Rigging;
+using UnityEngine;
+
+namespace Perretes.Combat
+{
+    /// <summary>
+    /// Componente universal de Vida, Dano, Curacion, Knockback y Estados Alterados (Dormido/Aturdido).
+    /// Funciona tanto para jugadores humanos (P1..P4) como para Maniquies de entrenamiento.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class DogHealthAndStatus : MonoBehaviour
+    {
+        [Header("Identificacion en Partida (Estilo Smash Bros, 1 a 4)")]
+        [Range(1, 4)]
+        public int PlayerSlotIndex = 1;
+        public DogFighterProfileSO Profile;
+        [Tooltip("Opcional: sobrescribe el nombre mostrado si no hay Profile asignado.")]
+        public string FallbackFighterName = "Perrete";
+        public Color FallbackAccentColor = new Color(0.92f, 0.25f, 0.28f, 1f);
+
+        [Header("Modo Maniqui de Pruebas")]
+        [Tooltip("Si esta activo, se etiqueta como MANIQUI en el HUD y recupera vida tras unos segundos sin recibir golpes.")]
+        public bool IsTrainingDummy = false;
+        [Tooltip("Segundos sin recibir dano antes de que el maniqui regenere vida automaticamente (0 = desactivado).")]
+        public float DummyAutoResetDelay = 4.5f;
+        [Tooltip("Segundos tras quedar en 0 HP antes de reiniciar la vida del maniqui.")]
+        public float DummyKORespawnDelay = 1.6f;
+
+        [Header("Estado en Vivo (Solo Lectura)")]
+        [SerializeField] private float maxHealth = 100f;
+        [SerializeField] private float currentHealth = 100f;
+        [SerializeField] private DogStatusType activeStatus = DogStatusType.None;
+        [SerializeField] private float statusRemainingTime;
+        [SerializeField] private bool isKO;
+
+        private DogFighterMovement25D movement;
+        private DogRigBinder rigBinder;
+        private float timeSinceLastHit;
+        private float koTimer;
+
+        // Eventos para el HUD estilo Smash Bros y efectos visuales
+        public event Action<DogHealthAndStatus> OnHealthChanged;
+        public event Action<DogHealthAndStatus, float> OnDamaged;
+        public event Action<DogHealthAndStatus, float> OnHealed;
+        public event Action<DogHealthAndStatus, DogStatusType, float> OnStatusChanged;
+        public event Action<DogHealthAndStatus> OnKO;
+
+        public string DisplayName => Profile != null && !string.IsNullOrWhiteSpace(Profile.FighterName)
+            ? Profile.FighterName
+            : FallbackFighterName;
+
+        public Color AccentColor => Profile != null ? Profile.PlayerAccentColor : FallbackAccentColor;
+        public float MaxHealth => maxHealth;
+        public float CurrentHealth => currentHealth;
+        public float HealthNormalized => maxHealth > 0f ? Mathf.Clamp01(currentHealth / maxHealth) : 0f;
+        public DogStatusType ActiveStatus => activeStatus;
+        public float StatusRemainingTime => statusRemainingTime;
+        public bool IsKO => isKO;
+        public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
+        public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
+
+        public void SetLastKnockbackDir(Vector2 dir)
+        {
+            if (dir.sqrMagnitude > 0.001f) LastKnockbackDir = dir.normalized;
+        }
+
+        private void Awake()
+        {
+            movement = GetComponent<DogFighterMovement25D>();
+            rigBinder = GetComponentInChildren<DogRigBinder>();
+            InitializeStats();
+        }
+
+        public void InitializeStats()
+        {
+            maxHealth = Profile != null ? Mathf.Max(1f, Profile.MaxHealth) : 100f;
+            currentHealth = maxHealth;
+            activeStatus = DogStatusType.None;
+            statusRemainingTime = 0f;
+            isKO = false;
+            OnHealthChanged?.Invoke(this);
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            // Temporizador de estados alterados (Dormido / Aturdido)
+            if (activeStatus != DogStatusType.None)
+            {
+                statusRemainingTime -= dt;
+                if (statusRemainingTime <= 0f)
+                {
+                    ClearStatus();
+                }
+            }
+
+            // Logica comoda del Maniqui de entrenamiento
+            if (IsTrainingDummy)
+            {
+                if (isKO)
+                {
+                    koTimer -= dt;
+                    if (koTimer <= 0f)
+                    {
+                        ResetFullHealth();
+                    }
+                }
+                else if (DummyAutoResetDelay > 0f && currentHealth < maxHealth)
+                {
+                    timeSinceLastHit += dt;
+                    if (timeSinceLastHit >= DummyAutoResetDelay)
+                    {
+                        ResetFullHealth();
+                    }
+                }
+            }
+        }
+
+        public void TakeDamage(float amount, Vector2 knockbackWorld, GameObject attacker = null)
+        {
+            if (isKO || amount < 0f) return;
+
+            timeSinceLastHit = 0f;
+
+            // Recibir un golpe fuerte despierta al perro si estaba dormido (clasico de Smash / RPG)
+            if (activeStatus == DogStatusType.Sleep && amount > 0.1f)
+            {
+                ClearStatus();
+            }
+
+            currentHealth = Mathf.Clamp(currentHealth - amount, 0f, maxHealth);
+
+            if (knockbackWorld.sqrMagnitude > 0.001f)
+            {
+                Vector2 knDir = knockbackWorld.normalized;
+                knDir.y = Mathf.Clamp(Mathf.Abs(knDir.y) < 0.35f ? 0.62f : knDir.y, 0.35f, 0.92f);
+                LastKnockbackDir = knDir.normalized;
+            }
+            else if (attacker != null)
+            {
+                float sx = transform.position.x >= attacker.transform.position.x ? 1f : -1f;
+                LastKnockbackDir = new Vector2(sx * 0.80f, 0.60f).normalized;
+            }
+
+            if (movement != null && knockbackWorld.sqrMagnitude > 0.001f)
+            {
+                float resist = Profile != null ? Mathf.Max(0.4f, Profile.KnockbackResistance) : 1f;
+                movement.ApplyExternalImpulse(knockbackWorld / resist);
+            }
+
+            OnDamaged?.Invoke(this, amount);
+            OnHealthChanged?.Invoke(this);
+
+            if (currentHealth <= 0f)
+            {
+                isKO = true;
+                koTimer = DummyKORespawnDelay;
+                OnKO?.Invoke(this);
+                Perretes.Audio.PerretesAudioManager.Instance?.PlayKO();
+            }
+        }
+
+        public void Heal(float amount)
+        {
+            if (isKO || amount <= 0f) return;
+
+            float before = currentHealth;
+            currentHealth = Mathf.Clamp(currentHealth + amount, 0f, maxHealth);
+            float actualHealed = currentHealth - before;
+
+            if (actualHealed > 0.001f)
+            {
+                OnHealed?.Invoke(this, actualHealed);
+                OnHealthChanged?.Invoke(this);
+            }
+        }
+
+        public void ApplyStatus(DogStatusType status, float duration)
+        {
+            if (isKO || status == DogStatusType.None || duration <= 0f) return;
+
+            activeStatus = status;
+            statusRemainingTime = Mathf.Max(statusRemainingTime, duration);
+            timeSinceLastHit = 0f;
+            OnStatusChanged?.Invoke(this, activeStatus, statusRemainingTime);
+        }
+
+        public void ClearStatus()
+        {
+            if (activeStatus == DogStatusType.None) return;
+            activeStatus = DogStatusType.None;
+            statusRemainingTime = 0f;
+            OnStatusChanged?.Invoke(this, DogStatusType.None, 0f);
+        }
+
+        public void ResetFullHealth()
+        {
+            isKO = false;
+            currentHealth = maxHealth;
+            ClearStatus();
+            OnHealthChanged?.Invoke(this);
+        }
+
+        /// <summary>Sincroniza vida y estado recibidos desde el Host/Servidor en modo Online.</summary>
+        public void ApplyNetworkStateFromServer(float newHealth, float newMaxHealth, DogStatusType newStatus, float newStatusTime, bool newKO)
+        {
+            bool wasKO = isKO;
+            bool tookDamage = newHealth < currentHealth - 0.01f;
+            bool gotHealed = newHealth > currentHealth + 0.01f;
+            float delta = Mathf.Abs(newHealth - currentHealth);
+
+            maxHealth = Mathf.Max(1f, newMaxHealth);
+            currentHealth = Mathf.Clamp(newHealth, 0f, maxHealth);
+            activeStatus = newStatus;
+            statusRemainingTime = newStatusTime;
+            isKO = newKO;
+
+            if (tookDamage) OnDamaged?.Invoke(this, delta);
+            else if (gotHealed) OnHealed?.Invoke(this, delta);
+            OnHealthChanged?.Invoke(this);
+            OnStatusChanged?.Invoke(this, activeStatus, statusRemainingTime);
+
+            if (!wasKO && isKO)
+            {
+                OnKO?.Invoke(this);
+                if (Perretes.Audio.PerretesAudioManager.Instance != null)
+                    Perretes.Audio.PerretesAudioManager.Instance.PlayKO();
+            }
+        }
+
+        public Transform GetSocketTransform(DogSocketSlot slot)
+        {
+            if (rigBinder == null) rigBinder = GetComponentInChildren<DogRigBinder>();
+            if (rigBinder == null) return transform;
+
+            switch (slot)
+            {
+                case DogSocketSlot.Mouth: return rigBinder.SocketMouth != null ? rigBinder.SocketMouth : rigBinder.Head;
+                case DogSocketSlot.PropL: return rigBinder.SocketPropL != null ? rigBinder.SocketPropL : rigBinder.FrontLegL.Paw;
+                case DogSocketSlot.PropR: return rigBinder.SocketPropR != null ? rigBinder.SocketPropR : rigBinder.FrontLegR.Paw;
+                case DogSocketSlot.HeadTop: return rigBinder.SocketHeadTop != null ? rigBinder.SocketHeadTop : rigBinder.Head;
+                case DogSocketSlot.Back: return rigBinder.SocketBack != null ? rigBinder.SocketBack : rigBinder.Spine02;
+                default: return transform;
+            }
+        }
+    }
+}

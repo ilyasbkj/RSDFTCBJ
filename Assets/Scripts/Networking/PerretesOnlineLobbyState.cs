@@ -1,0 +1,506 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Perretes.Networking
+{
+    public struct LobbyPlayerSlotData : INetworkSerializable, IEquatable<LobbyPlayerSlotData>
+    {
+        public ulong ClientId;
+        public byte SlotIndex;        // 1..4
+        public byte CharacterId;      // DogCharacterId
+        public sbyte ArenaVoteIndex;  // -1 = sin voto, 0..N-1 = indice de Arena
+        public bool IsReady;
+        public bool IsHost;
+        public FixedString32Bytes PlayerLabel;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref ClientId);
+            serializer.SerializeValue(ref SlotIndex);
+            serializer.SerializeValue(ref CharacterId);
+            serializer.SerializeValue(ref ArenaVoteIndex);
+            serializer.SerializeValue(ref IsReady);
+            serializer.SerializeValue(ref IsHost);
+            serializer.SerializeValue(ref PlayerLabel);
+        }
+
+        public bool Equals(LobbyPlayerSlotData other)
+        {
+            return ClientId == other.ClientId &&
+                   SlotIndex == other.SlotIndex &&
+                   CharacterId == other.CharacterId &&
+                   ArenaVoteIndex == other.ArenaVoteIndex &&
+                   IsReady == other.IsReady &&
+                   IsHost == other.IsHost &&
+                   PlayerLabel.Equals(other.PlayerLabel);
+        }
+    }
+
+    /// <summary>
+    /// Estado sincronizado en red (Netcode for GameObjects) de la Lobby Multijugador Online para hasta 4 jugadores:
+    ///   - Lista en tiempo real de jugadores conectados (P1..P4), su perro elegido y estado LISTO.
+    ///   - Votacion de Arena en vivo: si todos coinciden o hay mayoria gana esa Arena; si hay empate entre arenas distintas,
+    ///     el servidor elige automaticamente al azar entre las empatadas y lo anuncia antes de cargar la Arena.
+    /// </summary>
+    [RequireComponent(typeof(NetworkObject))]
+    public class PerretesOnlineLobbyState : NetworkBehaviour
+    {
+        public const int MaxLobbyPlayers = 4;
+
+        public static PerretesOnlineLobbyState Instance { get; private set; }
+
+        public NetworkList<LobbyPlayerSlotData> Players;
+
+        public readonly NetworkVariable<int> ResolvedArenaIndex = new NetworkVariable<int>(
+            -1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> WasTieAutoResolved = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> MatchLaunching = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        // Estado Post-Partida estilo Super Smash Bros. (Ganador + Votacion de Siguiente Mapa)
+        public readonly NetworkVariable<bool> MatchOver = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<int> WinnerSlotIndex = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<FixedString64Bytes> WinnerName = new NetworkVariable<FixedString64Bytes>(
+            "", NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> WinnerCharacterId = new NetworkVariable<byte>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public event Action OnLobbyStateChanged;
+
+        private Coroutine launchRoutine;
+
+        private void Awake()
+        {
+            Players = new NetworkList<LobbyPlayerSlotData>();
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+            Instance = this;
+
+            Players.OnListChanged += HandlePlayersListChanged;
+            ResolvedArenaIndex.OnValueChanged += HandleIntVarChanged;
+            WasTieAutoResolved.OnValueChanged += HandleBoolVarChanged;
+            MatchLaunching.OnValueChanged += HandleBoolVarChanged;
+            MatchOver.OnValueChanged += HandleBoolVarChanged;
+            WinnerSlotIndex.OnValueChanged += HandleIntVarChanged;
+            WinnerName.OnValueChanged += HandleStringVarChanged;
+
+            if (IsServer)
+            {
+                Players.Clear();
+                ResolvedArenaIndex.Value = -1;
+                WasTieAutoResolved.Value = false;
+                MatchLaunching.Value = false;
+                MatchOver.Value = false;
+                WinnerSlotIndex.Value = 0;
+                WinnerName.Value = "";
+                WinnerCharacterId.Value = 0;
+
+                var mm = PerretesMatchManager.Instance;
+                var nm = NetworkManager.Singleton;
+                if (nm != null)
+                {
+                    foreach (ulong cid in nm.ConnectedClientsIds)
+                    {
+                        DogCharacterId ch = mm != null ? mm.GetPendingClientCharacter(cid) : DogCharacterId.Lola;
+                        int slot = mm != null ? mm.GetClientSlot(cid) : 1;
+                        ServerRegisterOrUpdateClient(cid, slot, ch);
+                    }
+                }
+            }
+
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (Players != null) Players.OnListChanged -= HandlePlayersListChanged;
+            ResolvedArenaIndex.OnValueChanged -= HandleIntVarChanged;
+            WasTieAutoResolved.OnValueChanged -= HandleBoolVarChanged;
+            MatchLaunching.OnValueChanged -= HandleBoolVarChanged;
+            MatchOver.OnValueChanged -= HandleBoolVarChanged;
+            WinnerSlotIndex.OnValueChanged -= HandleIntVarChanged;
+            WinnerName.OnValueChanged -= HandleStringVarChanged;
+
+            if (Instance == this) Instance = null;
+            base.OnNetworkDespawn();
+        }
+
+        public override void OnDestroy()
+        {
+            if (Players != null)
+            {
+                Players.Dispose();
+                Players = null;
+            }
+            if (Instance == this) Instance = null;
+            base.OnDestroy();
+        }
+
+        private void HandlePlayersListChanged(NetworkListEvent<LobbyPlayerSlotData> _)
+        {
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        private void HandleIntVarChanged(int _, int __)
+        {
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        private void HandleBoolVarChanged(bool _, bool __)
+        {
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        private void HandleStringVarChanged(FixedString64Bytes _, FixedString64Bytes __)
+        {
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        public void ServerAnnounceMatchVictory(int winnerSlot, string winnerDisplayName, DogCharacterId winnerChar)
+        {
+            if (!IsServer || !IsSpawned) return;
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    var d = Players[i];
+                    d.ArenaVoteIndex = -1;
+                    d.IsReady = false;
+                    Players[i] = d;
+                }
+            }
+
+            ResolvedArenaIndex.Value = -1;
+            WasTieAutoResolved.Value = false;
+            MatchLaunching.Value = false;
+            WinnerSlotIndex.Value = winnerSlot;
+            WinnerName.Value = string.IsNullOrWhiteSpace(winnerDisplayName) ? "EMPATE" : winnerDisplayName;
+            WinnerCharacterId.Value = (byte)winnerChar;
+            MatchOver.Value = true;
+        }
+
+        public void ServerResetForNewArena()
+        {
+            if (!IsServer || !IsSpawned) return;
+
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    var d = Players[i];
+                    d.ArenaVoteIndex = -1;
+                    d.IsReady = false;
+                    Players[i] = d;
+                }
+            }
+
+            MatchOver.Value = false;
+            MatchLaunching.Value = false;
+            ResolvedArenaIndex.Value = -1;
+            WasTieAutoResolved.Value = false;
+        }
+
+        // =====================================================================
+        // GESTION DE JUGADORES EN EL SERVIDOR (HASTA 4 SLOTS)
+        // =====================================================================
+        public void ServerRegisterOrUpdateClient(ulong clientId, int slotIndex, DogCharacterId initialChar)
+        {
+            if (!IsServer || Players == null) return;
+
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId == clientId) return;
+            }
+
+            bool isHost = clientId == NetworkManager.ServerClientId;
+            int clampedSlot = Mathf.Clamp(slotIndex, 1, MaxLobbyPlayers);
+            var entry = new LobbyPlayerSlotData
+            {
+                ClientId = clientId,
+                SlotIndex = (byte)clampedSlot,
+                CharacterId = (byte)initialChar,
+                ArenaVoteIndex = -1,
+                IsReady = false,
+                IsHost = isHost,
+                PlayerLabel = isHost ? $"P{clampedSlot} (HOST)" : $"P{clampedSlot}"
+            };
+            Players.Add(entry);
+        }
+
+        public void ServerRemoveClient(ulong clientId)
+        {
+            if (!IsServer || Players == null) return;
+            for (int i = Players.Count - 1; i >= 0; i--)
+            {
+                if (Players[i].ClientId == clientId)
+                {
+                    Players.RemoveAt(i);
+                }
+            }
+        }
+
+        // =====================================================================
+        // ACCIONES DEL JUGADOR LOCAL (ELEGIR PERRO, VOTAR ARENA, LISTO, LANZAR)
+        // =====================================================================
+        public void RequestSetCharacter(DogCharacterId characterId)
+        {
+            if (!IsSpawned || MatchLaunching.Value) return;
+            SetMyCharacterServerRpc((byte)characterId);
+        }
+
+        public void RequestVoteArena(int arenaIndex)
+        {
+            if (!IsSpawned || MatchLaunching.Value) return;
+            SetMyArenaVoteServerRpc((sbyte)arenaIndex);
+        }
+
+        public void RequestToggleReady()
+        {
+            if (!IsSpawned || MatchLaunching.Value) return;
+            ToggleMyReadyServerRpc();
+        }
+
+        public void RequestHostStartMatch()
+        {
+            if (!IsSpawned || !IsServer || MatchLaunching.Value) return;
+            StartMatchWithVoteResolution();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void SetMyCharacterServerRpc(byte charIdByte, RpcParams rpcParams = default)
+        {
+            if (MatchLaunching.Value || Players == null) return;
+            ulong sender = rpcParams.Receive.SenderClientId;
+
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId == sender)
+                {
+                    var d = Players[i];
+                    d.CharacterId = charIdByte;
+                    d.IsReady = false;
+                    Players[i] = d;
+
+                    if (PerretesMatchManager.Instance != null)
+                    {
+                        PerretesMatchManager.Instance.SetClientCharacter(sender, (DogCharacterId)charIdByte);
+                    }
+                    break;
+                }
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void SetMyArenaVoteServerRpc(sbyte arenaIndex, RpcParams rpcParams = default)
+        {
+            if (MatchLaunching.Value || Players == null) return;
+            ulong sender = rpcParams.Receive.SenderClientId;
+
+            var mm = PerretesMatchManager.Instance;
+            int arenaCount = (mm != null && mm.Arenas != null && mm.Arenas.Length > 0) ? mm.Arenas.Length : 2;
+            sbyte clamped = (arenaIndex >= 0 && arenaIndex < arenaCount) ? arenaIndex : (sbyte)-1;
+
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId == sender)
+                {
+                    var d = Players[i];
+                    d.ArenaVoteIndex = clamped;
+                    Players[i] = d;
+                    break;
+                }
+            }
+
+            // En pantalla post-partida (MatchOver), si TODOS los jugadores ya votaron mapa, lanzar la siguiente Arena automaticamente!
+            if (MatchOver.Value && Players.Count > 0)
+            {
+                bool allVoted = true;
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    if (Players[i].ArenaVoteIndex < 0)
+                    {
+                        allVoted = false;
+                        break;
+                    }
+                }
+                if (allVoted)
+                {
+                    StartMatchWithVoteResolution();
+                }
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void ToggleMyReadyServerRpc(RpcParams rpcParams = default)
+        {
+            if (MatchLaunching.Value || Players == null) return;
+            ulong sender = rpcParams.Receive.SenderClientId;
+
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId == sender)
+                {
+                    var d = Players[i];
+                    d.IsReady = !d.IsReady;
+                    Players[i] = d;
+                    break;
+                }
+            }
+        }
+
+        // =====================================================================
+        // RESOLUCION DE VOTACION DE ARENA (MAYORIA O ELECCION AUTOMATICA EN EMPATE)
+        // =====================================================================
+        private void StartMatchWithVoteResolution()
+        {
+            var mm = PerretesMatchManager.Instance;
+            int arenaCount = (mm != null && mm.Arenas != null && mm.Arenas.Length > 0) ? mm.Arenas.Length : 1;
+
+            int[] counts = new int[arenaCount];
+            int totalVotes = 0;
+            if (Players != null)
+            {
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    int v = Players[i].ArenaVoteIndex;
+                    if (v >= 0 && v < arenaCount)
+                    {
+                        counts[v]++;
+                        totalVotes++;
+                    }
+                }
+            }
+
+            int chosenIdx;
+            bool autoResolvedTie;
+
+            if (totalVotes == 0)
+            {
+                chosenIdx = UnityEngine.Random.Range(0, arenaCount);
+                autoResolvedTie = arenaCount > 1;
+            }
+            else
+            {
+                int maxVotes = 0;
+                for (int i = 0; i < arenaCount; i++)
+                    if (counts[i] > maxVotes) maxVotes = counts[i];
+
+                var winners = new List<int>();
+                for (int i = 0; i < arenaCount; i++)
+                    if (counts[i] == maxVotes) winners.Add(i);
+
+                if (winners.Count == 1)
+                {
+                    chosenIdx = winners[0];
+                    autoResolvedTie = false;
+                }
+                else
+                {
+                    // Empate entre arenas diferentes -> eleccion automatica aleatoria entre las empatadas
+                    chosenIdx = winners[UnityEngine.Random.Range(0, winners.Count)];
+                    autoResolvedTie = true;
+                }
+            }
+
+            ResolvedArenaIndex.Value = chosenIdx;
+            WasTieAutoResolved.Value = autoResolvedTie;
+            MatchLaunching.Value = true;
+
+            if (launchRoutine != null) StopCoroutine(launchRoutine);
+            launchRoutine = StartCoroutine(LaunchAfterAnnouncementRoutine(chosenIdx));
+        }
+
+        private IEnumerator LaunchAfterAnnouncementRoutine(int arenaIdx)
+        {
+            yield return new WaitForSeconds(1.35f);
+
+            var mm = PerretesMatchManager.Instance;
+            string sceneName = "SampleScene";
+            if (mm != null && mm.Arenas != null && arenaIdx >= 0 && arenaIdx < mm.Arenas.Length)
+            {
+                sceneName = mm.Arenas[arenaIdx].SceneName;
+            }
+
+            if (mm != null)
+            {
+                ServerResetForNewArena();
+                mm.LaunchOnlineMatchFromLobby(sceneName);
+            }
+            launchRoutine = null;
+        }
+
+        // =====================================================================
+        // CONSULTAS PARA LA UI DE LA LOBBY
+        // =====================================================================
+        public int GetVoteCountForArena(int arenaIndex)
+        {
+            if (Players == null) return 0;
+            int total = 0;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ArenaVoteIndex == arenaIndex) total++;
+            }
+            return total;
+        }
+
+        public bool TryGetLocalPlayer(out LobbyPlayerSlotData data)
+        {
+            data = default;
+            var nm = NetworkManager.Singleton;
+            if (nm == null || Players == null) return false;
+            ulong myId = nm.LocalClientId;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId == myId)
+                {
+                    data = Players[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryGetSlotData(int slotIndex1To4, out LobbyPlayerSlotData data)
+        {
+            data = default;
+            if (Players == null) return false;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].SlotIndex == slotIndex1To4)
+                {
+                    data = Players[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public int ConnectedPlayerCount => Players != null ? Players.Count : 0;
+
+        public bool AreAllPlayersReady()
+        {
+            if (Players == null || Players.Count == 0) return false;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (!Players[i].IsReady) return false;
+            }
+            return true;
+        }
+    }
+}

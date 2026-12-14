@@ -1,0 +1,824 @@
+using System.Collections.Generic;
+using Perretes.AnimationSystem;
+using Perretes.Audio;
+using Perretes.Core;
+using Perretes.Movement;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.InputSystem;
+using UnityEngine.Playables;
+
+namespace Perretes.Combat
+{
+    public enum CombatActionPhase
+    {
+        Ready,
+        Startup,
+        Active,
+        Recovery
+    }
+
+    /// <summary>
+    /// Controlador universal y modular de combate para cualquier perro luchador.
+    ///
+    /// - Lee las 3 habilidades del DogFighterProfileSO (o overrides directos en el Inspector).
+    /// - Gestiona Startup -> Active -> Recovery, Cooldowns, Hitboxes 3D en el plano 2.5D y curaciones.
+    /// - Puente automatico con futuras animaciones manuales: si arrastras cualquier AnimationClip (.anim)
+    ///   a una DogAbilitySO, lo reproduce automaticamente via PlayableGraph mientras baja suavemente
+    ///   DogProceduralAnimator25D.LocomotionWeight de 1 -> 0 -> 1 (sin tocar AnimatorControllers!).
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(DogHealthAndStatus))]
+    public class DogCombatController : MonoBehaviour
+    {
+        [Header("Perfil y Sobrescrituras Opcionales")]
+        public DogFighterProfileSO Profile;
+        [Tooltip("Opcional: sobrescribe solo el ataque basico de este perro sin crear otro Profile.")]
+        public DogAbilitySO BasicAttackOverride;
+        public DogAbilitySO SpecialAbilityOverride;
+        public DogAbilitySO HealAbilityOverride;
+
+        [Header("Referencias (Auto-detectadas)")]
+        public DogFighterMovement25D Movement;
+        public DogHealthAndStatus HealthAndStatus;
+        public DogProceduralAnimator25D ProceduralAnimator;
+        public AudioSource AudioSource;
+
+        [Header("Depuracion Visual")]
+        public bool DrawHitboxGizmos = true;
+
+        [Header("Estado de Combate (Solo Lectura)")]
+        [SerializeField] private CombatActionPhase currentPhase = CombatActionPhase.Ready;
+        [SerializeField] private string activeAbilityName;
+
+        private readonly float[] cooldownTimers = new float[3];
+        private readonly HashSet<DogHealthAndStatus> hitTargetsThisCast = new HashSet<DogHealthAndStatus>();
+
+        private DogAbilitySO currentAbility;
+        private DogAbilitySlot currentSlot;
+        private float phaseElapsed;
+        private bool singleTriggerApplied;
+        private int projectileCycleIndex;
+        private GameObject spawnedPropInstance;
+
+        // Puente PlayableGraph para reproducir cualquier AnimationClip manual sin AnimatorController
+        private Animator cachedAnimator;
+        private PlayableGraph clipGraph;
+        private bool clipGraphValid;
+        private float targetLocomotionWeight = 1f;
+        private float currentBlendSpeed = 12f;
+
+        public CombatActionPhase CurrentPhase => currentPhase;
+        public DogAbilitySO CurrentAbility => currentAbility;
+
+        public DogAbilitySO GetAbility(DogAbilitySlot slot)
+        {
+            switch (slot)
+            {
+                case DogAbilitySlot.BasicAttack:
+                    return BasicAttackOverride != null ? BasicAttackOverride : (Profile != null ? Profile.BasicAttack : null);
+                case DogAbilitySlot.Special:
+                    return SpecialAbilityOverride != null ? SpecialAbilityOverride : (Profile != null ? Profile.SpecialAbility : null);
+                case DogAbilitySlot.Heal:
+                    return HealAbilityOverride != null ? HealAbilityOverride : (Profile != null ? Profile.HealAbility : null);
+                default:
+                    return null;
+            }
+        }
+
+        public float GetCooldownRemaining(DogAbilitySlot slot) => cooldownTimers[(int)slot];
+
+        public float GetCooldownNormalized(DogAbilitySlot slot)
+        {
+            DogAbilitySO ab = GetAbility(slot);
+            if (ab == null || ab.Cooldown <= 0.001f) return 0f;
+            return Mathf.Clamp01(cooldownTimers[(int)slot] / ab.Cooldown);
+        }
+
+        private void Awake()
+        {
+            if (Movement == null) Movement = GetComponent<DogFighterMovement25D>();
+            if (HealthAndStatus == null) HealthAndStatus = GetComponent<DogHealthAndStatus>();
+            if (ProceduralAnimator == null) ProceduralAnimator = GetComponent<DogProceduralAnimator25D>();
+            if (AudioSource == null) AudioSource = GetComponent<AudioSource>();
+
+            if (Profile == null && HealthAndStatus != null)
+            {
+                Profile = HealthAndStatus.Profile;
+            }
+            else if (HealthAndStatus != null && HealthAndStatus.Profile == null && Profile != null)
+            {
+                HealthAndStatus.Profile = Profile;
+            }
+
+            cachedAnimator = GetComponentInChildren<Animator>();
+        }
+
+        private void OnDisable()
+        {
+            StopClipPlayable();
+            CleanupSpawnedProp();
+        }
+
+        private void OnDestroy()
+        {
+            StopClipPlayable();
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            UpdateCooldowns(dt);
+            UpdateLocomotionBlend(dt);
+
+            // Si esta incapacitado (Dormido / Aturdido / KO), cancelar ataque en curso y bloquear movimiento
+            if (HealthAndStatus != null && HealthAndStatus.IsIncapacitated)
+            {
+                if (currentPhase != CombatActionPhase.Ready)
+                {
+                    CancelCurrentAbility();
+                }
+                if (Movement != null) Movement.IsMovementLocked = true;
+                return;
+            }
+
+            if (currentPhase == CombatActionPhase.Ready)
+            {
+                if (Movement != null) Movement.IsMovementLocked = false;
+                if (Movement == null || Movement.IsPlayerControlled)
+                {
+                    PollCombatInputs();
+                }
+            }
+            else
+            {
+                UpdateActiveAbility(dt);
+            }
+        }
+
+        private void UpdateCooldowns(float dt)
+        {
+            for (int i = 0; i < cooldownTimers.Length; i++)
+            {
+                if (cooldownTimers[i] > 0f)
+                {
+                    cooldownTimers[i] = Mathf.Max(0f, cooldownTimers[i] - dt);
+                }
+            }
+        }
+
+        private void UpdateLocomotionBlend(float dt)
+        {
+            if (ProceduralAnimator == null) return;
+            ProceduralAnimator.LocomotionWeight = Mathf.MoveTowards(
+                ProceduralAnimator.LocomotionWeight,
+                targetLocomotionWeight,
+                dt * currentBlendSpeed
+            );
+        }
+
+        public event System.Action<DogAbilitySlot> OnAbilityTriggered;
+
+        private void PollCombatInputs()
+        {
+            bool basicPressed = false;
+            bool specialPressed = false;
+            bool healPressed = false;
+
+            var scheme = Movement != null ? Movement.InputScheme : DogFighterMovement25D.FighterInputScheme.AllDevices;
+
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (scheme == DogFighterMovement25D.FighterInputScheme.Player2_Arrows)
+                {
+                    basicPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 2, DogControlAction.BasicAttack) || kb.mKey.wasPressedThisFrame;
+                    specialPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 2, DogControlAction.Special) || kb.commaKey.wasPressedThisFrame;
+                    healPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 2, DogControlAction.Heal) || kb.periodKey.wasPressedThisFrame;
+                }
+                else if (scheme == DogFighterMovement25D.FighterInputScheme.Player1_WASD)
+                {
+                    basicPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.BasicAttack) || kb.fKey.wasPressedThisFrame;
+                    specialPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.Special) || kb.gKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame;
+                    healPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.Heal) || kb.hKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame;
+                }
+                else
+                {
+                    basicPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.BasicAttack) || kb.fKey.wasPressedThisFrame;
+                    specialPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.Special) || kb.eKey.wasPressedThisFrame;
+                    healPressed |= PerretesControlBindings.WasPressedThisFrame(kb, 1, DogControlAction.Heal) || kb.qKey.wasPressedThisFrame;
+                }
+            }
+
+            var mouse = Mouse.current;
+            if (mouse != null && scheme == DogFighterMovement25D.FighterInputScheme.AllDevices)
+            {
+                basicPressed |= mouse.leftButton.wasPressedThisFrame;
+            }
+
+            Gamepad gp = null;
+            if (Gamepad.all.Count > 0)
+            {
+                gp = scheme == DogFighterMovement25D.FighterInputScheme.Player2_Arrows
+                    ? (Gamepad.all.Count >= 2 ? Gamepad.all[1] : null)
+                    : Gamepad.all[0];
+            }
+            if (gp != null)
+            {
+                basicPressed |= gp.buttonWest.wasPressedThisFrame;
+                specialPressed |= gp.buttonNorth.wasPressedThisFrame;
+                healPressed |= gp.buttonEast.wasPressedThisFrame;
+            }
+
+            if (basicPressed) TryStartAbility(DogAbilitySlot.BasicAttack);
+            else if (specialPressed) TryStartAbility(DogAbilitySlot.Special);
+            else if (healPressed) TryStartAbility(DogAbilitySlot.Heal);
+        }
+
+        public bool TryStartAbility(DogAbilitySlot slot)
+        {
+            if (currentPhase != CombatActionPhase.Ready) return false;
+            if (HealthAndStatus != null && HealthAndStatus.IsIncapacitated) return false;
+            if (cooldownTimers[(int)slot] > 0f) return false;
+
+            DogAbilitySO ability = GetAbility(slot);
+            if (ability == null) return false;
+
+            currentAbility = ability;
+            currentSlot = slot;
+            activeAbilityName = ability.AbilityName;
+            currentPhase = CombatActionPhase.Startup;
+            phaseElapsed = 0f;
+            singleTriggerApplied = false;
+            hitTargetsThisCast.Clear();
+
+            cooldownTimers[(int)slot] = ability.Cooldown;
+
+            if (Movement != null && ability.LockMovement)
+            {
+                Movement.IsMovementLocked = true;
+            }
+
+            if (ability.CastSound != null && AudioSource != null)
+            {
+                AudioSource.PlayOneShot(ability.CastSound);
+            }
+            else if (PerretesAudioManager.Instance != null)
+            {
+                string fName = HealthAndStatus != null ? HealthAndStatus.DisplayName : name;
+                if (ability.EffectType == DogAbilityEffectType.SelfHeal)
+                    PerretesAudioManager.Instance.PlaySmokeHeal();
+                else if (ability.EffectType == DogAbilityEffectType.Projectile)
+                {
+                    PerretesAudioManager.Instance.PlayDogBark(fName, heavy: false);
+                    PerretesAudioManager.Instance.PlayThrowProjectile();
+                }
+                else if (ability.InflictedStatus == DogStatusType.Sleep)
+                {
+                    PerretesAudioManager.Instance.PlayDogBark(fName, heavy: true);
+                    PerretesAudioManager.Instance.PlaySleepMagic();
+                }
+                else
+                {
+                    PerretesAudioManager.Instance.PlayDogBark(fName, heavy: slot != DogAbilitySlot.BasicAttack);
+                }
+            }
+
+            SpawnAbilityProp(ability);
+            if (ability.Clip != null)
+            {
+                StartClipPlayable(ability);
+            }
+            else if (ability.UseProceduralUniversalBite && ProceduralAnimator != null)
+            {
+                ProceduralAnimator.TriggerProceduralBite(
+                    ability.StartupDuration,
+                    ability.ActiveDuration,
+                    ability.RecoveryDuration
+                );
+            }
+            else if (ability.EffectType == DogAbilityEffectType.Projectile && ProceduralAnimator != null)
+            {
+                // Gesto rapido de lanzamiento/ladrido mientras no haya AnimationClip manual
+                ProceduralAnimator.TriggerProceduralBite(0.06f, 0.08f, 0.14f);
+            }
+
+            OnAbilityTriggered?.Invoke(slot);
+            return true;
+        }
+
+        private void UpdateActiveAbility(float dt)
+        {
+            if (currentAbility == null)
+            {
+                FinishCurrentAbility();
+                return;
+            }
+
+            phaseElapsed += dt;
+
+            if (currentPhase == CombatActionPhase.Startup)
+            {
+                if (phaseElapsed >= currentAbility.StartupDuration)
+                {
+                    phaseElapsed -= currentAbility.StartupDuration;
+                    currentPhase = CombatActionPhase.Active;
+                }
+            }
+
+            if (currentPhase == CombatActionPhase.Active)
+            {
+                ExecuteActiveFrameEffect();
+
+                if (phaseElapsed >= currentAbility.ActiveDuration)
+                {
+                    phaseElapsed -= currentAbility.ActiveDuration;
+                    currentPhase = CombatActionPhase.Recovery;
+                }
+            }
+
+            if (currentPhase == CombatActionPhase.Recovery)
+            {
+                if (phaseElapsed >= currentAbility.RecoveryDuration)
+                {
+                    FinishCurrentAbility();
+                }
+            }
+        }
+
+        private void ExecuteActiveFrameEffect()
+        {
+            if (currentAbility.EffectType == DogAbilityEffectType.SelfHeal)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    HealthAndStatus.Heal(currentAbility.HealAmount);
+                    SpawnVfxAtSocket(currentAbility.ImpactVfxPrefab, currentAbility.PropSocket);
+
+                    // Soltar bocanada comica de humo por la boca al fumar el porro/cigarro
+                    var smokeCtrl = GetComponent<DogSmokeEffectController>();
+                    if (smokeCtrl == null) smokeCtrl = gameObject.AddComponent<DogSmokeEffectController>();
+                    smokeCtrl.TriggerSmokeExhale();
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.Projectile)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    FireProjectileVariant(currentAbility);
+                }
+                return;
+            }
+
+            // MeleeHit o AreaEffect: buscar otros DogHealthAndStatus dentro del radio de la hitbox
+            Vector3 hitboxCenter = ComputeHitboxWorldCenter(currentAbility);
+            float radius = currentAbility.HitboxRadius;
+
+            var allFighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+
+            for (int i = 0; i < allFighters.Length; i++)
+            {
+                DogHealthAndStatus target = allFighters[i];
+                if (target == null || target == HealthAndStatus || target.IsKO) continue;
+                if (hitTargetsThisCast.Contains(target)) continue;
+
+                // Comprobar distancia 2.5D contra el torso del objetivo
+                Vector3 targetCenter = target.transform.position + Vector3.up * 0.45f;
+                float dist = Vector3.Distance(hitboxCenter, targetCenter);
+
+                // Incluir radio aproximado del objetivo (0.35m) para sensacion justa de impacto
+                if (dist <= radius + 0.35f)
+                {
+                    hitTargetsThisCast.Add(target);
+
+                    float dirX = target.transform.position.x >= transform.position.x ? 1f : -1f;
+                    if (Mathf.Abs(target.transform.position.x - transform.position.x) < 0.05f)
+                    {
+                        dirX = facing;
+                    }
+
+                    Vector2 kb = new Vector2(dirX * currentAbility.KnockbackForce.x, currentAbility.KnockbackForce.y);
+                    Vector3 contactPoint = Vector3.Lerp(hitboxCenter, targetCenter, 0.55f);
+                    Color hitAccent = currentAbility.InflictedStatus == DogStatusType.Sleep
+                        ? new Color(0.88f, 0.55f, 1.0f, 1f)
+                        : new Color(1.0f, 0.72f, 0.20f, 1f);
+
+                    var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+                    if (feelDir != null)
+                    {
+                        feelDir.NotifyCombatImpact(
+                            gameObject,
+                            target,
+                            contactPoint,
+                            currentAbility.Damage,
+                            kb,
+                            isProjectile: false,
+                            currentAbility.InflictedStatus,
+                            hitAccent
+                        );
+                    }
+
+                    target.TakeDamage(currentAbility.Damage, kb, gameObject);
+
+                    if (currentAbility.InflictedStatus != DogStatusType.None && currentAbility.StatusDuration > 0f)
+                    {
+                        target.ApplyStatus(currentAbility.InflictedStatus, currentAbility.StatusDuration);
+                    }
+
+                    if (currentAbility.HitSound != null && AudioSource != null)
+                    {
+                        AudioSource.PlayOneShot(currentAbility.HitSound);
+                    }
+                    else
+                    {
+                        PerretesAudioManager.Instance?.PlayHitImpact(currentAbility.Damage);
+                    }
+
+                    if (currentAbility.ImpactVfxPrefab != null)
+                    {
+                        GameObject vfx = Instantiate(currentAbility.ImpactVfxPrefab, targetCenter, Quaternion.identity);
+                        Destroy(vfx, 2.5f);
+                    }
+                }
+            }
+        }
+
+        private void FinishCurrentAbility()
+        {
+            currentPhase = CombatActionPhase.Ready;
+            activeAbilityName = string.Empty;
+            float blendOut = currentAbility != null ? currentAbility.BlendOutTime : 0.1f;
+            currentAbility = null;
+
+            if (Movement != null) Movement.IsMovementLocked = false;
+            CleanupSpawnedProp();
+            StopClipPlayable();
+
+            targetLocomotionWeight = 1f;
+            currentBlendSpeed = 1f / Mathf.Max(0.02f, blendOut);
+        }
+
+        private void CancelCurrentAbility()
+        {
+            FinishCurrentAbility();
+        }
+
+        private void StartClipPlayable(DogAbilitySO ability)
+        {
+            StopClipPlayable();
+            if (ability.Clip == null) return;
+
+            if (cachedAnimator == null)
+            {
+                cachedAnimator = GetComponentInChildren<Animator>();
+                if (cachedAnimator == null)
+                {
+                    cachedAnimator = gameObject.AddComponent<Animator>();
+                }
+            }
+
+            clipGraph = PlayableGraph.Create($"DogAbility_{ability.AbilityName}");
+            clipGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+            var playableOutput = AnimationPlayableOutput.Create(clipGraph, "Animation", cachedAnimator);
+            var clipPlayable = AnimationClipPlayable.Create(clipGraph, ability.Clip);
+            playableOutput.SetSourcePlayable(clipPlayable);
+            clipGraph.Play();
+            clipGraphValid = true;
+
+            if (ability.BlendClipWithLocomotion && ProceduralAnimator != null)
+            {
+                // Mezcla por huesos: el animador procedural sigue animando el caminar en todos los huesos
+                // que NO toca el AnimationClip (ej. las otras 3 patas, torso, cola, orejas).
+                var maskedBones = ResolveClipMaskedBones(ability, cachedAnimator.transform);
+                ProceduralAnimator.SetClipBoneMask(maskedBones);
+                targetLocomotionWeight = 1f;
+                currentBlendSpeed = 1f / Mathf.Max(0.02f, ability.BlendInTime);
+            }
+            else
+            {
+                // Modo cuerpo completo: baja el IK procedural para que mande la animacion manual
+                if (ProceduralAnimator != null) ProceduralAnimator.ClearClipBoneMask();
+                targetLocomotionWeight = 0f;
+                currentBlendSpeed = 1f / Mathf.Max(0.02f, ability.BlendInTime);
+            }
+        }
+
+        private void StopClipPlayable()
+        {
+            if (clipGraphValid && clipGraph.IsValid())
+            {
+                clipGraph.Destroy();
+            }
+            clipGraphValid = false;
+            if (ProceduralAnimator != null)
+            {
+                ProceduralAnimator.ClearClipBoneMask();
+            }
+        }
+
+        private HashSet<Transform> ResolveClipMaskedBones(DogAbilitySO ability, Transform animatorRoot)
+        {
+            var result = new HashSet<Transform>();
+            if (ability == null || animatorRoot == null) return result;
+
+            string[] paths = ability.CachedClipBonePaths;
+            if (paths == null || paths.Length == 0) return result;
+
+            for (int i = 0; i < paths.Length; i++)
+            {
+                string p = paths[i];
+                if (string.IsNullOrEmpty(p)) continue;
+
+                Transform found = animatorRoot.Find(p);
+                if (found == null)
+                {
+                    // Fallback por nombre de hueso final si el prefijo de jerarquia varia entre prefabs
+                    int slash = p.LastIndexOf('/');
+                    string leafName = slash >= 0 ? p.Substring(slash + 1) : p;
+                    var allChildren = animatorRoot.GetComponentsInChildren<Transform>(true);
+                    for (int c = 0; c < allChildren.Length; c++)
+                    {
+                        if (allChildren[c].name == leafName)
+                        {
+                            found = allChildren[c];
+                            break;
+                        }
+                    }
+                }
+
+                if (found != null)
+                {
+                    result.Add(found);
+                }
+            }
+
+            return result;
+        }
+
+        private void SpawnAbilityProp(DogAbilitySO ability)
+        {
+            CleanupSpawnedProp();
+            if (ability.PropPrefab == null || ability.PropSocket == DogSocketSlot.None) return;
+
+            Transform socket = HealthAndStatus.GetSocketTransform(ability.PropSocket);
+            if (socket != null)
+            {
+                spawnedPropInstance = Instantiate(ability.PropPrefab, socket, false);
+                spawnedPropInstance.transform.localPosition = Vector3.zero;
+                spawnedPropInstance.transform.localRotation = Quaternion.identity;
+            }
+        }
+
+        private void CleanupSpawnedProp()
+        {
+            if (spawnedPropInstance != null)
+            {
+                Destroy(spawnedPropInstance);
+                spawnedPropInstance = null;
+            }
+        }
+
+        private void SpawnVfxAtSocket(GameObject vfxPrefab, DogSocketSlot slot)
+        {
+            if (vfxPrefab == null) return;
+            Transform socket = HealthAndStatus.GetSocketTransform(slot);
+            Vector3 pos = socket != null ? socket.position : (transform.position + Vector3.up * 0.5f);
+            GameObject vfx = Instantiate(vfxPrefab, pos, Quaternion.identity);
+            Destroy(vfx, 2.5f);
+        }
+
+        private void FireProjectileVariant(DogAbilitySO ability)
+        {
+            DogProjectileVariant variant = SelectProjectileVariant(ability);
+
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+            float planeZ = (Movement != null && Movement.StageBounds != null)
+                ? Movement.StageBounds.FightPlaneZ
+                : transform.position.z;
+
+            Vector3 localOff = ability.ProjectileSpawnLocalOffset;
+            Vector3 spawnPos = new Vector3(
+                transform.position.x + localOff.z * facing,
+                transform.position.y + localOff.y,
+                planeZ
+            );
+
+            // 1. Apuntado direccional del jugador (hacia donde mira + inclinacion arriba/abajo tipo Smash/MultiVersus)
+            float verticalInput = ReadVerticalAimInput();
+            float manualPitchDeg = verticalInput >= 0f ? verticalInput * 24f : verticalInput * 16f;
+            float basePitchDeg = manualPitchDeg + variant.BasePitchOffsetDeg;
+
+            float rad = basePitchDeg * Mathf.Deg2Rad;
+            Vector2 aimDir = new Vector2(facing * Mathf.Cos(rad), Mathf.Sin(rad)).normalized;
+
+            // 2. Asistencia de punteria suave (solo si hay un rival DELANTE dentro del cono de apuntado)
+            DogHealthAndStatus assistedTarget = FindBestTargetInAimCone(
+                spawnPos,
+                aimDir,
+                ability.AimAssistConeDegrees,
+                ability.AimAssistMaxRange
+            );
+
+            Vector2 launchDir = aimDir;
+            if (assistedTarget != null && ability.AimAssistInitialStrength > 0.001f)
+            {
+                Vector3 targetCenter = assistedTarget.transform.position + Vector3.up * 0.42f;
+                Vector2 toTarget = new Vector2(targetCenter.x - spawnPos.x, targetCenter.y - spawnPos.y).normalized;
+                float deltaAngle = Vector2.SignedAngle(aimDir, toTarget);
+                float assistedStep = deltaAngle * ability.AimAssistInitialStrength;
+                float aRad = assistedStep * Mathf.Deg2Rad;
+                float cos = Mathf.Cos(aRad);
+                float sin = Mathf.Sin(aRad);
+                launchDir = new Vector2(aimDir.x * cos - aimDir.y * sin, aimDir.x * sin + aimDir.y * cos).normalized;
+            }
+
+            // 3. Instanciar el modelo 3D de la variante (Escuadra / Cartabon / Regla) y lanzarlo
+            GameObject projObj;
+            if (variant.ProjectilePrefab != null)
+            {
+                projObj = Instantiate(variant.ProjectilePrefab, spawnPos, Quaternion.identity);
+            }
+            else
+            {
+                projObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                projObj.transform.position = spawnPos;
+                projObj.transform.localScale = new Vector3(0.35f, 0.08f, 0.04f);
+                var col = projObj.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+            }
+
+            projObj.name = $"Proyectil_{(string.IsNullOrWhiteSpace(variant.VariantName) ? ability.AbilityName : variant.VariantName)}";
+
+            var proj = projObj.GetComponent<DogProjectile25D>();
+            if (proj == null) proj = projObj.AddComponent<DogProjectile25D>();
+
+            float dmg = variant.DamageOverride > 0f ? variant.DamageOverride : ability.Damage;
+            Vector2 kb = variant.KnockbackOverride.sqrMagnitude > 0.01f ? variant.KnockbackOverride : ability.KnockbackForce;
+            float speed = Mathf.Max(2f, variant.Speed);
+            Color trailCol = variant.TrailColor.a > 0.05f ? variant.TrailColor : ability.UiBadgeColor;
+
+            proj.Launch(
+                owner: gameObject,
+                ownerHp: HealthAndStatus,
+                targetForSoftHoming: assistedTarget,
+                initialVelocity2D: launchDir * speed,
+                gravityValue: variant.Gravity,
+                turnRateDeg: variant.HomingTurnRateDeg,
+                homingDuration: variant.HomingDuration,
+                lifetime: ability.ProjectileLifetime,
+                radius: variant.HitRadius > 0.05f ? variant.HitRadius : 0.24f,
+                dmg: dmg,
+                knockback: kb,
+                status: ability.InflictedStatus,
+                statusDur: ability.StatusDuration,
+                impactSfx: ability.HitSound,
+                vfxPrefab: ability.ImpactVfxPrefab,
+                spin: variant.SpinInFlight,
+                spinSpeed: variant.SpinSpeedDeg,
+                trailColor: trailCol,
+                planeZ: planeZ
+            );
+        }
+
+        private DogProjectileVariant SelectProjectileVariant(DogAbilitySO ability)
+        {
+            if (ability.ProjectileVariants != null && ability.ProjectileVariants.Length > 0)
+            {
+                int idx;
+                if (ability.CycleProjectileVariants)
+                {
+                    idx = projectileCycleIndex % ability.ProjectileVariants.Length;
+                    projectileCycleIndex = (projectileCycleIndex + 1) % ability.ProjectileVariants.Length;
+                }
+                else
+                {
+                    idx = UnityEngine.Random.Range(0, ability.ProjectileVariants.Length);
+                }
+                return ability.ProjectileVariants[idx];
+            }
+
+            return new DogProjectileVariant
+            {
+                VariantName = "Proyectil",
+                Speed = 12f,
+                Gravity = 1.2f,
+                HomingTurnRateDeg = 45f,
+                HomingDuration = 0.5f,
+                SpinInFlight = true,
+                SpinSpeedDeg = 680f,
+                HitRadius = 0.24f,
+                TrailColor = new Color(0.15f, 0.85f, 1f, 1f)
+            };
+        }
+
+        private float ReadVerticalAimInput()
+        {
+            if (Movement != null && !Movement.IsPlayerControlled) return 0f;
+
+            float v = 0f;
+            var scheme = Movement != null ? Movement.InputScheme : DogFighterMovement25D.FighterInputScheme.AllDevices;
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (scheme == DogFighterMovement25D.FighterInputScheme.Player2_Arrows)
+                {
+                    if (kb.upArrowKey.isPressed) v += 1f;
+                    if (kb.downArrowKey.isPressed) v -= 1f;
+                }
+                else if (scheme == DogFighterMovement25D.FighterInputScheme.Player1_WASD)
+                {
+                    if (kb.wKey.isPressed) v += 1f;
+                    if (kb.sKey.isPressed) v -= 1f;
+                }
+                else
+                {
+                    if (kb.wKey.isPressed || kb.upArrowKey.isPressed) v += 1f;
+                    if (kb.sKey.isPressed || kb.downArrowKey.isPressed) v -= 1f;
+                }
+            }
+
+            if (Gamepad.all.Count > 0)
+            {
+                Gamepad gp = scheme == DogFighterMovement25D.FighterInputScheme.Player2_Arrows
+                    ? (Gamepad.all.Count >= 2 ? Gamepad.all[1] : null)
+                    : Gamepad.all[0];
+                if (gp != null)
+                {
+                    float gy = gp.leftStick.ReadValue().y;
+                    if (Mathf.Abs(gy) > 0.25f) v = Mathf.Clamp(gy, -1f, 1f);
+                }
+            }
+
+            return Mathf.Clamp(v, -1f, 1f);
+        }
+
+        private DogHealthAndStatus FindBestTargetInAimCone(Vector3 origin, Vector2 aimDir, float maxConeDeg, float maxRange)
+        {
+            if (maxConeDeg <= 0.1f || maxRange <= 0.1f) return null;
+
+            DogHealthAndStatus best = null;
+            float bestScore = float.MaxValue;
+
+            var allFighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            for (int i = 0; i < allFighters.Length; i++)
+            {
+                DogHealthAndStatus candidate = allFighters[i];
+                if (candidate == null || candidate == HealthAndStatus || candidate.IsKO) continue;
+
+                Vector3 targetCenter = candidate.transform.position + Vector3.up * 0.42f;
+                Vector2 toTarget = new Vector2(targetCenter.x - origin.x, targetCenter.y - origin.y);
+                float dist = toTarget.magnitude;
+                if (dist < 0.25f || dist > maxRange) continue;
+
+                float angle = Vector2.Angle(aimDir, toTarget / dist);
+                if (angle <= maxConeDeg)
+                {
+                    // Prioriza objetivos mejor alineados con la mira y cercanos
+                    float score = angle * 0.65f + dist * 1.4f;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        public Vector3 ComputeHitboxWorldCenter(DogAbilitySO ability)
+        {
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+            Vector3 local = ability.HitboxLocalOffset;
+            return new Vector3(
+                transform.position.x + local.z * facing,
+                transform.position.y + local.y,
+                transform.position.z + local.x
+            );
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            if (!DrawHitboxGizmos) return;
+            DogAbilitySO preview = currentAbility != null ? currentAbility : GetAbility(DogAbilitySlot.BasicAttack);
+            if (preview == null || preview.EffectType == DogAbilityEffectType.SelfHeal) return;
+
+            Gizmos.color = currentPhase == CombatActionPhase.Active
+                ? new Color(1f, 0.2f, 0.2f, 0.45f)
+                : (currentPhase == CombatActionPhase.Startup
+                    ? new Color(1f, 0.85f, 0.15f, 0.35f)
+                    : new Color(0.2f, 0.85f, 1f, 0.22f));
+
+            Vector3 center = ComputeHitboxWorldCenter(preview);
+            Gizmos.DrawSphere(center, preview.HitboxRadius);
+            Gizmos.DrawWireSphere(center, preview.HitboxRadius);
+        }
+    }
+}

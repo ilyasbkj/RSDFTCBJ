@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_LibroLola
+  m_EditorClassIdentifier: 
+  AbilityName: Leer Libro
+  Description: Saca un libro del pecho, ladra leyendo para dormir al rival y tira
+    el libro.
+  UiBadgeColor: {r: 0.55, g: 0.3, b: 0.95, a: 1}
+  StartupDuration: 0.72
+  ActiveDuration: 0.73
+  RecoveryDuration: 0.75
+  Cooldown: 4.5
+  LockMovement: 1
+  EffectType: 1
+  Damage: 6
+  HealAmount: 0
+  KnockbackForce: {x: 4.5, y: 2.2}
+  HitboxLocalOffset: {x: 0, y: 0.45, z: 1.15}
+  HitboxRadius: 2.35
+  InflictedStatus: 1
+  StatusDuration: 3
+  UseProceduralUniversalBite: 0
+  Clip: {fileID: 7400000, guid: 8744a3f083ab6d0479d69886e44594b9, type: 2}
+  BlendClipWithLocomotion: 0
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths:
+  - Dog_Armature
+  - Dog_Armature/Dog_Root/Dog_Pelvis
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_BackUpperLeg_L/Dog_BackLowerLeg_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_BackUpperLeg_R/Dog_BackLowerLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_L/Dog_FrontLowerLeg_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_L/Dog_FrontLowerLeg_L/Dog_FrontPaw_L
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_FrontUpperLeg_R/Dog_FrontLowerLeg_R/Dog_FrontPaw_R
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck/Dog_Head
+  - Dog_Armature/Dog_Root/Dog_Pelvis/Dog_Spine_01/Dog_Spine_02/Dog_Chest/Dog_Neck/Dog_Head/Dog_Jaw
+  - LibroPivot
+  PropSocket: 0
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

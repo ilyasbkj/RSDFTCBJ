@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50e5a7fd88030674abe9b5d0832d01a0, type: 3}
+  m_Name: Perfil_Lola
+  m_EditorClassIdentifier: 
+  FighterName: Lola
+  PlayerAccentColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
+  Portrait: {fileID: 0}
+  MaxHealth: 110
+  KnockbackResistance: 1.1
+  BasicAttack: {fileID: 11400000, guid: 9a200374df26f4b4ba2d2776777f5f30, type: 2}
+  SpecialAbility: {fileID: 11400000, guid: 799c0ea7e92e4944a82d36615947abfd, type: 2}
+  HealAbility: {fileID: 11400000, guid: 4abd34bde3358de4b81de2298db0f58e, type: 2}
