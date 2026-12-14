@@ -212,6 +212,7 @@ MonoBehaviour:
   currentHealth: 100
   activeStatus: 0
   statusRemainingTime: 0
+  invisibilityRemainingTime: 0
   isKO: 0
 --- !u!114 &8617229180941008736
 MonoBehaviour:
@@ -357,6 +358,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: model_DogRig
       objectReference: {fileID: 0}
+    - target: {fileID: 5028722005488542630, guid: af445a62d11be0e4e97f3b481c60a168, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: e74b278830eb4524a86a5da25c891f25, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
