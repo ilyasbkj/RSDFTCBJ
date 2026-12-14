@@ -86,6 +86,7 @@ namespace Perretes.Networking
                     health.OnHealthChanged += PushServerHealthToNetwork;
                     health.OnStatusChanged += PushServerStatusToNetwork;
                     health.OnInvisibilityChanged += PushServerInvisibilityToNetwork;
+                    health.OnKO += PushServerKOToNetwork;
                 }
                 else
                 {
@@ -130,6 +131,7 @@ namespace Perretes.Networking
                 health.OnHealthChanged -= PushServerHealthToNetwork;
                 health.OnStatusChanged -= PushServerStatusToNetwork;
                 health.OnInvisibilityChanged -= PushServerInvisibilityToNetwork;
+                health.OnKO -= PushServerKOToNetwork;
             }
             if (combat != null)
             {
@@ -188,6 +190,33 @@ namespace Perretes.Networking
             netHealth.Value = h.CurrentHealth;
             if (h.IsKO) netKODir.Value = h.LastKnockbackDir;
             netIsKO.Value = h.IsKO;
+        }
+
+        private void PushServerKOToNetwork(DogHealthAndStatus h)
+        {
+            if (!IsServer || !IsSpawned) return;
+            Vector2 dir = h.LastKnockbackDir;
+            netKODir.Value = dir;
+            netHealth.Value = 0f;
+            netIsKO.Value = true;
+            TriggerKOFlyOutClientRpc(dir);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void TriggerKOFlyOutClientRpc(Vector2 launchDir)
+        {
+            if (health == null) return;
+            health.SetLastKnockbackDir(launchDir);
+            if (!health.IsKO)
+            {
+                health.ApplyNetworkStateFromServer(
+                    0f,
+                    health.MaxHealth,
+                    Combat.DogStatusType.None,
+                    0f,
+                    true
+                );
+            }
         }
 
         private void PushServerStatusToNetwork(DogHealthAndStatus h, DogStatusType st, float rem)
