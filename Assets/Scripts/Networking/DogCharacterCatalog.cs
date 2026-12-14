@@ -16,7 +16,8 @@ namespace Perretes.Networking
         Custom07 = 8,
         Custom08 = 9,
         Custom09 = 10,
-        Custom10 = 11
+        Custom10 = 11,
+        Suneo = 12
     }
 
     public enum DogFighterClass

@@ -48082,6 +48082,20 @@ MonoBehaviour:
     ThemeColor: {r: 0.14, g: 0.88, b: 0.98, a: 1}
     SecondaryColor: {r: 0.75, g: 0.98, b: 1, a: 1}
     FighterPrefab: {fileID: 5494281578800820329, guid: 273c1022eb0b47c4ca9051b2bed5fae5, type: 3}
+  - Id: 12
+    DisplayName: Suneo
+    BreedLabel: Perro
+    FighterClass: 1
+    ClassDisplayLabel: LUCHADOR
+    Description: Suneo entra al combate.
+    MovesSummary: 'KIT: Mordisco'
+    StatPower: 7
+    StatSpeed: 7
+    StatTankiness: 7
+    MasteryLevel: 1
+    ThemeColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
+    SecondaryColor: {r: 0.08, g: 0.84, b: 0.44, a: 1}
+    FighterPrefab: {fileID: 3489119388560838352, guid: 116c2818bb33a7248ab220eefe289f08, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"
