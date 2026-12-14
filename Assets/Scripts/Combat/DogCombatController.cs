@@ -486,6 +486,7 @@ namespace Perretes.Combat
                         : (currentAbility.InflictedStatus == DogStatusType.Sleep
                             ? new Color(0.88f, 0.55f, 1.0f, 1f)
                             : new Color(1.0f, 0.72f, 0.20f, 1f));
+                    float outgoingDamage = currentAbility.Damage * GetOutgoingDamageMultiplier();
 
                     var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
                     if (feelDir != null)
@@ -494,7 +495,7 @@ namespace Perretes.Combat
                             gameObject,
                             target,
                             contactPoint,
-                            currentAbility.Damage,
+                            outgoingDamage,
                             kb,
                             isProjectile: false,
                             currentAbility.InflictedStatus,
@@ -502,7 +503,7 @@ namespace Perretes.Combat
                         );
                     }
 
-                    target.TakeDamage(currentAbility.Damage, kb, gameObject);
+                    target.TakeDamage(outgoingDamage, kb, gameObject);
 
                     // En Online, enviar el knockback autoritativo al Owner del perro golpeado
                     var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
@@ -522,7 +523,7 @@ namespace Perretes.Combat
                     }
                     else
                     {
-                        PerretesAudioManager.Instance?.PlayHitImpact(currentAbility.Damage);
+                        PerretesAudioManager.Instance?.PlayHitImpact(outgoingDamage);
                     }
 
                     if (currentAbility.ImpactVfxPrefab != null)
@@ -547,6 +548,12 @@ namespace Perretes.Combat
 
             targetLocomotionWeight = 1f;
             currentBlendSpeed = 1f / Mathf.Max(0.02f, blendOut);
+        }
+
+        private float GetOutgoingDamageMultiplier()
+        {
+            var insulinBoost = GetComponent<SuneoInsulinSpecialAbility>();
+            return insulinBoost != null ? insulinBoost.OutgoingDamageMultiplier : 1f;
         }
 
         private void CancelCurrentAbility()
@@ -762,7 +769,8 @@ namespace Perretes.Combat
             var proj = projObj.GetComponent<DogProjectile25D>();
             if (proj == null) proj = projObj.AddComponent<DogProjectile25D>();
 
-            float dmg = variant.DamageOverride > 0f ? variant.DamageOverride : ability.Damage;
+            float dmg = (variant.DamageOverride > 0f ? variant.DamageOverride : ability.Damage)
+                        * GetOutgoingDamageMultiplier();
             Vector2 kb = variant.KnockbackOverride.sqrMagnitude > 0.01f ? variant.KnockbackOverride : ability.KnockbackForce;
             float speed = Mathf.Max(2f, variant.Speed);
             Color trailCol = variant.TrailColor.a > 0.05f ? variant.TrailColor : ability.UiBadgeColor;
