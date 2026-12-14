@@ -4,6 +4,13 @@ Shader "Perretes/SmashFighter"
     {
         [MainTexture] _BaseMap ("Albedo Fur Texture", 2D) = "white" {}
         [MainColor] _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        _UseHuskyCoat ("Use Husky Top And Underside", Float) = 0
+        _HuskyTopColor ("Husky Saddle", Color) = (0.025, 0.032, 0.045, 1)
+        _HuskyBottomColor ("Husky Underside", Color) = (0.91, 0.88, 0.81, 1)
+        _HuskyBoundary ("Husky Coat Boundary", Range(0.1, 1.0)) = 0.56
+        _HuskyBlendWidth ("Husky Coat Blend Width", Range(0.03, 0.35)) = 0.18
+        _HuskyMaskNoise ("Husky Marking Softness", Range(0, 0.08)) = 0.025
+        _HuskyDetailStrength ("Husky Fur Texture Detail", Range(0, 0.15)) = 0.06
         _ShadowTint ("Stylized Shadow Tint (Never Black)", Color) = (0.58, 0.53, 0.74, 1)
         _BandSoftness ("Toon Band Softness", Range(0.01, 0.35)) = 0.11
         _BandOffset ("Toon Band Threshold", Range(-0.3, 0.3)) = -0.02
@@ -42,6 +49,13 @@ Shader "Perretes/SmashFighter"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor;
+            half _UseHuskyCoat;
+            half4 _HuskyTopColor;
+            half4 _HuskyBottomColor;
+            half _HuskyBoundary;
+            half _HuskyBlendWidth;
+            half _HuskyMaskNoise;
+            half _HuskyDetailStrength;
             half4 _ShadowTint;
             half _BandSoftness;
             half _BandOffset;
@@ -96,6 +110,7 @@ Shader "Perretes/SmashFighter"
                 float3 positionWS : TEXCOORD1;
                 float3 normalWS   : TEXCOORD2;
                 float  fogFactor  : TEXCOORD3;
+                float3 positionOS : TEXCOORD4;
             };
 
             Varyings vert(Attributes IN)
@@ -109,12 +124,34 @@ Shader "Perretes/SmashFighter"
                 OUT.normalWS = normInputs.normalWS;
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 OUT.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
+                OUT.positionOS = IN.positionOS.xyz;
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
                 half4 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv) * _BaseColor;
+                if (_UseHuskyCoat > 0.5h)
+                {
+                    // mesh_0's local Z is vertical and local Y points toward the muzzle.
+                    // Build the husky's dark saddle and cream underside from model space,
+                    // so the UV atlas cannot turn its coat into disconnected patches.
+                    float3 p = IN.positionOS;
+                    float edgeNoise = sin(dot(p, float3(9.7, 6.1, 11.3))) *
+                                      cos(dot(p, float3(4.3, 12.7, 7.9)));
+                    float height = p.z + edgeNoise * _HuskyMaskNoise;
+                    float darkSaddle = smoothstep(
+                        _HuskyBoundary - _HuskyBlendWidth,
+                        _HuskyBoundary + _HuskyBlendWidth,
+                        height);
+                    half3 husky = lerp(_HuskyBottomColor.rgb, _HuskyTopColor.rgb, darkSaddle);
+
+                    // Keep the original fur fibers as a quiet surface detail only.
+                    float furDetail = lerp(1.0 - _HuskyDetailStrength,
+                                           1.0 + _HuskyDetailStrength,
+                                           saturate(texCol.r));
+                    texCol.rgb = husky * furDetail;
+                }
                 float3 N = normalize(IN.normalWS);
                 float3 V = GetWorldSpaceNormalizeViewDir(IN.positionWS);
 

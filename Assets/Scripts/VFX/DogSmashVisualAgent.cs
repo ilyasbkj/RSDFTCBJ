@@ -698,6 +698,7 @@ namespace Perretes.VFX
             blobShadowTransform.rotation = Quaternion.Euler(90f, 0f, 0f);
             blobShadowTransform.localScale = new Vector3(BlobShadowBaseWidth * shrink * stealthScale, BlobShadowBaseDepth * shrink * stealthScale, 1f);
 
+            if (blobMpb == null) blobMpb = new MaterialPropertyBlock();
             blobShadowRenderer.GetPropertyBlock(blobMpb);
             if (isInvisible)
             {
