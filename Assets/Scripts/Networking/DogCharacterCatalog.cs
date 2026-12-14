@@ -6,7 +6,17 @@ namespace Perretes.Networking
     public enum DogCharacterId : byte
     {
         Lola = 0,   // Labrador (Tanque / Soporte - Libro somnifero + Porro curativo)
-        Dafne = 1   // Chihuahua (Asesina / Veloz - Hitbox pequena + nervio puro)
+        Dafne = 1,  // Chihuahua (Asesina / Veloz - Hitbox pequena + nervio puro)
+        Custom01 = 2,
+        Custom02 = 3,
+        Custom03 = 4,
+        Custom04 = 5,
+        Custom05 = 6,
+        Custom06 = 7,
+        Custom07 = 8,
+        Custom08 = 9,
+        Custom09 = 10,
+        Custom10 = 11
     }
 
     public enum DogFighterClass

@@ -37,6 +37,8 @@ namespace Perretes.Networking
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<float> netStatusTime = new NetworkVariable<float>(
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> netInvisibleTime = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<bool> netIsKO = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<Vector2> netKODir = new NetworkVariable<Vector2>(
@@ -79,19 +81,26 @@ namespace Perretes.Networking
                 {
                     netMaxHealth.Value = health.MaxHealth;
                     netHealth.Value = health.CurrentHealth;
+                    netInvisibleTime.Value = health.InvisibilityRemainingTime;
                     health.OnHealthChanged += PushServerHealthToNetwork;
                     health.OnStatusChanged += PushServerStatusToNetwork;
+                    health.OnInvisibilityChanged += PushServerInvisibilityToNetwork;
                 }
                 else
                 {
                     netHealth.OnValueChanged += (_, _) => PullHealthFromNetwork();
                     netStatus.OnValueChanged += (_, _) => PullHealthFromNetwork();
                     netIsKO.OnValueChanged += (_, _) => PullHealthFromNetwork();
+                    netInvisibleTime.OnValueChanged += (_, newTime) =>
+                    {
+                        if (health != null) health.SyncInvisibilityFromServer(newTime);
+                    };
                     netKODir.OnValueChanged += (_, dir) =>
                     {
                         if (health != null) health.SetLastKnockbackDir(dir);
                     };
                     PullHealthFromNetwork();
+                    if (netInvisibleTime.Value > 0f) health.SyncInvisibilityFromServer(netInvisibleTime.Value);
                 }
             }
 
@@ -118,6 +127,7 @@ namespace Perretes.Networking
             {
                 health.OnHealthChanged -= PushServerHealthToNetwork;
                 health.OnStatusChanged -= PushServerStatusToNetwork;
+                health.OnInvisibilityChanged -= PushServerInvisibilityToNetwork;
             }
             if (combat != null)
             {
@@ -180,6 +190,12 @@ namespace Perretes.Networking
             if (!IsServer || !IsSpawned) return;
             netStatus.Value = (byte)st;
             netStatusTime.Value = rem;
+        }
+
+        private void PushServerInvisibilityToNetwork(DogHealthAndStatus h, bool isInv, float rem)
+        {
+            if (!IsServer || !IsSpawned) return;
+            netInvisibleTime.Value = isInv ? rem : 0f;
         }
 
         private void PullHealthFromNetwork()

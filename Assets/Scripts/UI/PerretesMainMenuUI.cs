@@ -401,12 +401,7 @@ namespace Perretes.UI
                         }
                     }
 
-                    rosterCards.Clear();
-                    BindExistingRosterCard(dock, "Card_LOLA", true, DogCharacterId.Lola, "LOLA", "LABRADOR", DogFighterClass.Tank);
-                    BindExistingRosterCard(dock, "Card_DAFNE", true, DogCharacterId.Dafne, "DAFNE", "CHIHUAHUA", DogFighterClass.Assassin);
-                    BindExistingRosterCard(dock, "Card_BRUNO", false, DogCharacterId.Lola, "BRUNO", "BULLDOG", DogFighterClass.Tank);
-                    BindExistingRosterCard(dock, "Card_RAYO", false, DogCharacterId.Dafne, "RAYO", "GALGO", DogFighterClass.Assassin);
-                    BindExistingRosterCard(dock, "Card_KIRA", false, DogCharacterId.Lola, "KIRA", "HUSKY", DogFighterClass.Mage);
+                    BuildDynamicRosterCardsInDock(dock);
 
                     Button launchBtn = BindButton(dock, "BtnLaunchFight", OnLaunchOfflineMatchClicked);
                     if (launchBtn != null)
@@ -1555,15 +1550,7 @@ namespace Perretes.UI
             btnCursorP2Img = bCur2.GetComponent<Image>();
             btnCursorP2Label = bCur2.GetComponentInChildren<TextMeshProUGUI>();
 
-            rosterCards.Clear();
-            float startX = -700f;
-            float spacing = 228f;
-
-            CreateRosterPortraitCard(dock.transform, startX + spacing * 0, true, DogCharacterId.Lola, "LOLA", "LABRADOR", "TANQUE", "NV. 15", DogFighterClass.Tank, new Color(0.96f, 0.66f, 0.12f));
-            CreateRosterPortraitCard(dock.transform, startX + spacing * 1, true, DogCharacterId.Dafne, "DAFNE", "CHIHUAHUA", "ASESINA", "NV. 12", DogFighterClass.Assassin, new Color(0.96f, 0.22f, 0.42f));
-            CreateRosterPortraitCard(dock.transform, startX + spacing * 2, false, DogCharacterId.Lola, "BRUNO", "BULLDOG", "TANQUE", "BLOQ.", DogFighterClass.Tank, new Color(0.24f, 0.27f, 0.38f));
-            CreateRosterPortraitCard(dock.transform, startX + spacing * 3, false, DogCharacterId.Dafne, "RAYO", "GALGO", "ASESINO", "BLOQ.", DogFighterClass.Assassin, new Color(0.24f, 0.27f, 0.38f));
-            CreateRosterPortraitCard(dock.transform, startX + spacing * 4, false, DogCharacterId.Lola, "KIRA", "HUSKY", "MAGA", "BLOQ.", DogFighterClass.Mage, new Color(0.24f, 0.27f, 0.38f));
+            BuildDynamicRosterCardsInDock(dock.transform);
 
             // Sello gigante inclinado ¡A PELEAR! estilo arcade
             Button fightBtn = CreateComicActionButton(dock.transform, "BtnLaunchFight", "¡A PELEAR! >>", 42f, ColSunsetGold, ColInk, -2.0f, 0f, OnLaunchOfflineMatchClicked);
@@ -1571,6 +1558,74 @@ namespace Perretes.UI
             launchMatchBtnObj = fightBtn.gameObject;
             launchMatchBtnImg = fightBtn.GetComponent<Image>();
             launchMatchBtnLabel = fightBtn.GetComponentInChildren<TextMeshProUGUI>();
+        }
+
+        private void BuildDynamicRosterCardsInDock(Transform dock)
+        {
+            if (dock == null) return;
+            rosterCards.Clear();
+
+            // Limpiar tarjetas previas Card_* dentro del dock para reflejar siempre el catalogo real de PerretesMatchManager
+            for (int i = dock.childCount - 1; i >= 0; i--)
+            {
+                Transform ch = dock.GetChild(i);
+                if (ch != null && ch.name.StartsWith("Card_"))
+                {
+                    if (Application.isPlaying) Destroy(ch.gameObject);
+                    else DestroyImmediate(ch.gameObject);
+                }
+            }
+
+            var mm = GetManager();
+            var unlockedList = new List<DogCharacterEntry>();
+            if (mm != null && mm.Characters != null && mm.Characters.Length > 0)
+            {
+                for (int i = 0; i < mm.Characters.Length; i++)
+                    unlockedList.Add(mm.Characters[i]);
+            }
+            else
+            {
+                unlockedList.Add(GetFallbackCharacterMetadata(DogCharacterId.Lola));
+                unlockedList.Add(GetFallbackCharacterMetadata(DogCharacterId.Dafne));
+            }
+
+            // Rellenar hasta 5 huecos con tarjetas bloqueadas de vista previa si hay menos de 5 personajes desbloqueados
+            (string name, string breed, string clsLbl, DogFighterClass cls)[] lockedTeasers =
+            {
+                ("BRUNO", "BULLDOG", "TANQUE", DogFighterClass.Tank),
+                ("RAYO", "GALGO", "ASESINO", DogFighterClass.Assassin),
+                ("KIRA", "HUSKY", "MAGA", DogFighterClass.Mage)
+            };
+            int lockedNeeded = Mathf.Max(0, 5 - unlockedList.Count);
+            int totalSlots = unlockedList.Count + Mathf.Min(lockedNeeded, lockedTeasers.Length);
+
+            float maxDockWidth = 1140f;
+            float spacing = totalSlots > 1 ? Mathf.Min(228f, maxDockWidth / totalSlots) : 228f;
+            float startX = -700f;
+            float cardScale = totalSlots > 5 ? Mathf.Clamp(spacing / 220f, 0.62f, 1.0f) : 1.0f;
+
+            int idx = 0;
+            for (int i = 0; i < unlockedList.Count; i++)
+            {
+                var c = unlockedList[i];
+                string nUp = string.IsNullOrWhiteSpace(c.DisplayName) ? c.Id.ToString().ToUpperInvariant() : c.DisplayName.ToUpperInvariant();
+                string bUp = string.IsNullOrWhiteSpace(c.BreedLabel) ? "PERRETE" : c.BreedLabel.ToUpperInvariant();
+                string clsUp = string.IsNullOrWhiteSpace(c.ClassDisplayLabel) ? c.FighterClass.ToString().ToUpperInvariant() : c.ClassDisplayLabel.ToUpperInvariant();
+                if (clsUp.Length > 10) clsUp = clsUp.Substring(0, 10);
+                Color col = c.ThemeColor.maxColorComponent > 0.05f ? c.ThemeColor : new Color(0.24f, 0.78f, 0.96f, 1f);
+
+                CreateRosterPortraitCard(dock, startX + spacing * idx, true, c.Id, nUp, bUp, clsUp, $"NV. {Mathf.Max(1, c.MasteryLevel)}", c.FighterClass, col);
+                if (cardScale < 0.99f && rosterCards.Count > 0 && rosterCards[rosterCards.Count - 1].RootObj != null)
+                    rosterCards[rosterCards.Count - 1].RootObj.transform.localScale = Vector3.one * cardScale;
+                idx++;
+            }
+
+            for (int k = 0; k < lockedNeeded && k < lockedTeasers.Length; k++)
+            {
+                var lt = lockedTeasers[k];
+                CreateRosterPortraitCard(dock, startX + spacing * idx, false, DogCharacterId.Lola, lt.name, lt.breed, lt.clsLbl, "BLOQ.", lt.cls, new Color(0.24f, 0.27f, 0.38f));
+                idx++;
+            }
         }
 
         private void CreateRosterPortraitCard(

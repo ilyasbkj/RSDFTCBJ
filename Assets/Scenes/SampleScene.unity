@@ -1244,6 +1244,21 @@ MonoBehaviour:
     ThemeColor: {r: 0.95, g: 0.24, b: 0.38, a: 1}
     SecondaryColor: {r: 0.65, g: 0.32, b: 1, a: 1}
     FighterPrefab: {fileID: 5897412281159386475, guid: 6765b9c3a321f494dbd05a7e4e37bd3c, type: 3}
+  - Id: 2
+    DisplayName: Nordin
+    BreedLabel: Bull Terrier
+    FighterClass: 2
+    ClassDisplayLabel: SIGILO
+    Description: "El maestro del camuflaje callejero. Mira a c\xE1mara, se esconde
+      detr\xE1s de un juguetito min\xFAsculo y se vuelve invisible durante 5 segundos."
+    MovesSummary: "KIT: Mordisco \xB7 Escondite Invisible (5s) \xB7 Curaci\xF3n"
+    StatPower: 8
+    StatSpeed: 9
+    StatTankiness: 7
+    MasteryLevel: 10
+    ThemeColor: {r: 0.14, g: 0.88, b: 0.98, a: 1}
+    SecondaryColor: {r: 0.75, g: 0.98, b: 1, a: 1}
+    FighterPrefab: {fileID: 5494281578800820329, guid: 273c1022eb0b47c4ca9051b2bed5fae5, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"

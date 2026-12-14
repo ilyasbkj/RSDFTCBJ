@@ -11,10 +11,11 @@ namespace Perretes.Combat
 
     public enum DogAbilityEffectType
     {
-        MeleeHit,    // Golpe cuerpo a cuerpo en hitbox delante del perro (ej. Mordisco, Zarpazo)
-        AreaEffect,  // Efecto en area alrededor o delante (ej. Leer libro + ladrido que duerme al rival)
-        SelfHeal,    // Curacion sobre el propio perro (ej. Fumar cigarrillo)
-        Projectile   // Proyectil a distancia con variantes, apuntado direccional y soft-homing (ej. Escuadra/Cartabon/Regla)
+        MeleeHit,        // Golpe cuerpo a cuerpo en hitbox delante del perro (ej. Mordisco, Zarpazo)
+        AreaEffect,      // Efecto en area alrededor o delante (ej. Leer libro + ladrido que duerme al rival)
+        SelfHeal,        // Curacion sobre el propio perro (ej. Fumar cigarrillo)
+        Projectile,      // Proyectil a distancia con variantes, apuntado direccional y soft-homing (ej. Escuadra/Cartabon/Regla)
+        SelfInvisibility // Invisibilidad temporal (ej. Nordin escondiendose tras su juguetito durante 5s)
     }
 
     [System.Serializable]
@@ -108,13 +109,17 @@ namespace Perretes.Combat
         [Min(0.3f)] public float ProjectileLifetime = 2.6f;
         public DogProjectileVariant[] ProjectileVariants;
 
-        [Header("Estado Alterado (Opcional)")]
+        [Header("Estado Alterado / Invisibilidad (Opcional)")]
         public DogStatusType InflictedStatus = DogStatusType.None;
         [Min(0f)] public float StatusDuration = 0f;
+        [Tooltip("Duracion en segundos de la invisibilidad (solo si EffectType = SelfInvisibility).")]
+        [Min(0f)] public float InvisibilityDuration = 5.0f;
 
         [Header("Animacion Manual, Procedural, Prop y Audio")]
         [Tooltip("Activalo para el ataque basico universal de Mordisco: anima cuello, cabeza y mandibula encima de caminar/correr/saltar para cualquier raza.")]
         public bool UseProceduralUniversalBite = false;
+        [Tooltip("Activalo para la habilidad de Nordin: mira a camara, saca el plano Prop_JuguetitoEscondite delante de la cara y se vuelve invisible.")]
+        public bool UseNordinToyHideAnimation = false;
         [Tooltip("Arrastra aqui tu AnimationClip manual (.anim). Si esta vacio, usa la animacion procedural o postura base.")]
         public AnimationClip Clip;
         [Tooltip("Si esta activo, los huesos que NO mueve el AnimationClip siguen haciendo la animacion procedural de caminar/correr/saltar (ideal para curarse en movimiento).")]

@@ -33,6 +33,7 @@ namespace Perretes.Combat
         [SerializeField] private float currentHealth = 100f;
         [SerializeField] private DogStatusType activeStatus = DogStatusType.None;
         [SerializeField] private float statusRemainingTime;
+        [SerializeField] private float invisibilityRemainingTime;
         [SerializeField] private bool isKO;
 
         private DogFighterMovement25D movement;
@@ -45,6 +46,7 @@ namespace Perretes.Combat
         public event Action<DogHealthAndStatus, float> OnDamaged;
         public event Action<DogHealthAndStatus, float> OnHealed;
         public event Action<DogHealthAndStatus, DogStatusType, float> OnStatusChanged;
+        public event Action<DogHealthAndStatus, bool, float> OnInvisibilityChanged;
         public event Action<DogHealthAndStatus> OnKO;
 
         public string DisplayName => Profile != null && !string.IsNullOrWhiteSpace(Profile.FighterName)
@@ -57,6 +59,8 @@ namespace Perretes.Combat
         public float HealthNormalized => maxHealth > 0f ? Mathf.Clamp01(currentHealth / maxHealth) : 0f;
         public DogStatusType ActiveStatus => activeStatus;
         public float StatusRemainingTime => statusRemainingTime;
+        public bool IsInvisible => invisibilityRemainingTime > 0f && !isKO;
+        public float InvisibilityRemainingTime => invisibilityRemainingTime;
         public bool IsKO => isKO;
         public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
         public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
@@ -79,6 +83,7 @@ namespace Perretes.Combat
             currentHealth = maxHealth;
             activeStatus = DogStatusType.None;
             statusRemainingTime = 0f;
+            invisibilityRemainingTime = 0f;
             isKO = false;
             OnHealthChanged?.Invoke(this);
         }
@@ -95,6 +100,17 @@ namespace Perretes.Combat
                 if (statusRemainingTime <= 0f)
                 {
                     ClearStatus();
+                }
+            }
+
+            // Temporizador de invisibilidad (ej. Nordin 5s)
+            if (invisibilityRemainingTime > 0f)
+            {
+                invisibilityRemainingTime -= dt;
+                if (invisibilityRemainingTime <= 0f)
+                {
+                    invisibilityRemainingTime = 0f;
+                    OnInvisibilityChanged?.Invoke(this, false, 0f);
                 }
             }
 
@@ -158,6 +174,11 @@ namespace Perretes.Combat
             if (currentHealth <= 0f)
             {
                 isKO = true;
+                if (invisibilityRemainingTime > 0f)
+                {
+                    invisibilityRemainingTime = 0f;
+                    OnInvisibilityChanged?.Invoke(this, false, 0f);
+                }
                 koTimer = DummyKORespawnDelay;
                 OnKO?.Invoke(this);
                 Perretes.Audio.PerretesAudioManager.Instance?.PlayKO();
@@ -197,10 +218,33 @@ namespace Perretes.Combat
             OnStatusChanged?.Invoke(this, DogStatusType.None, 0f);
         }
 
+        public void ApplyInvisibility(float duration)
+        {
+            if (isKO || duration <= 0f) return;
+            invisibilityRemainingTime = Mathf.Max(invisibilityRemainingTime, duration);
+            OnInvisibilityChanged?.Invoke(this, true, invisibilityRemainingTime);
+        }
+
+        public void SyncInvisibilityFromServer(float remainingTime)
+        {
+            bool wasInv = invisibilityRemainingTime > 0f;
+            invisibilityRemainingTime = Mathf.Max(0f, remainingTime);
+            bool nowInv = invisibilityRemainingTime > 0f;
+            if (wasInv != nowInv || nowInv)
+            {
+                OnInvisibilityChanged?.Invoke(this, nowInv, invisibilityRemainingTime);
+            }
+        }
+
         public void ResetFullHealth()
         {
             isKO = false;
             currentHealth = maxHealth;
+            if (invisibilityRemainingTime > 0f)
+            {
+                invisibilityRemainingTime = 0f;
+                OnInvisibilityChanged?.Invoke(this, false, 0f);
+            }
             ClearStatus();
             OnHealthChanged?.Invoke(this);
         }

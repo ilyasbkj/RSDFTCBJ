@@ -49,6 +49,9 @@ namespace Perretes.VFX
         private DogRigBinder rigBinder;
 
         private readonly List<Renderer> bodyRenderers = new List<Renderer>();
+        private readonly List<Material[]> originalBodyMaterials = new List<Material[]>();
+        private readonly List<Material[]> stealthGhostMaterials = new List<Material[]>();
+        private bool stealthVisualActive;
         private MaterialPropertyBlock mpb;
 
         // Hit-Flash
@@ -311,6 +314,8 @@ namespace Perretes.VFX
             }
 
             // 1. Hit-Flash (usa tiempo unscaled para brillar justo en los primeros 2 frames del Hitlag!)
+            UpdateStealthInvisibilityVisuals();
+
             if (hitFlashTimer > 0f)
             {
                 hitFlashTimer -= udt;
@@ -653,6 +658,11 @@ namespace Perretes.VFX
         private void UpdateBlobShadow()
         {
             if (blobShadowTransform == null || blobShadowRenderer == null) return;
+            if (health != null && health.IsInvisible)
+            {
+                blobShadowRenderer.enabled = false;
+                return;
+            }
 
             Vector3 rayOrigin = transform.position + Vector3.up * 0.45f;
             float maxDist = 12f;
@@ -741,6 +751,36 @@ namespace Perretes.VFX
         {
             if (badgeRoot == null || health == null) return;
 
+            bool isInv = health.IsInvisible;
+            bool isLocalOwner = IsLocalOwnerForStealth();
+
+            // Si esta invisible: los rivales NO ven ningun indicador encima suyo!
+            // Su propio jugador en Online (o en Entrenamiento) ve un distintivo cian "INVISIBLE 4.2s" para saber que sigue camuflado!
+            if (isInv)
+            {
+                bool showOwnerStealthTag = isLocalOwner && !IsSharedScreenLocalVs();
+                if (badgeRoot.gameObject.activeSelf != showOwnerStealthTag)
+                    badgeRoot.gameObject.SetActive(showOwnerStealthTag);
+                if (!showOwnerStealthTag) return;
+
+                float bobStealth = Mathf.Sin(Time.time * 5.2f) * 0.035f;
+                badgeRoot.position = transform.position + new Vector3(0f, OverheadBadgeHeight + bobStealth, -0.15f);
+                badgeRoot.rotation = Quaternion.identity;
+
+                Color stealthCyan = new Color(0.18f, 0.96f, 1.0f, 1f);
+                if (badgeLabelTmp != null)
+                {
+                    badgeLabelTmp.text = $"INVISIBLE {health.InvisibilityRemainingTime:F1}s";
+                    badgeLabelTmp.color = stealthCyan;
+                }
+                if (badgeArrowTmp != null) badgeArrowTmp.color = stealthCyan;
+                lastRenderedSlot = -99; // forzar restauracion al terminar los 5s
+                return;
+            }
+
+            if (!badgeRoot.gameObject.activeSelf && !isKOFlyingOut && !koVisualsHidden)
+                badgeRoot.gameObject.SetActive(true);
+
             float bob = Mathf.Sin(Time.time * 4.2f + health.PlayerSlotIndex) * 0.035f;
             badgeRoot.position = transform.position + new Vector3(0f, OverheadBadgeHeight + bob, -0.15f);
             badgeRoot.rotation = Quaternion.identity;
@@ -817,6 +857,118 @@ namespace Perretes.VFX
                 sleepZzzEmitTimer = 0.55f;
                 var dir = SmashVisualFeelDirector.EnsureInstance();
                 if (dir != null) dir.SpawnSleepSparkle(basePos + Vector3.up * 0.15f);
+            }
+        }
+
+        // =====================================================================
+        // INVISIBILIDAD DE NORDIN (5s): CASI INVISIBLE PARA RIVALES, VISIBLE + DISTINTIVO PARA EL
+        // =====================================================================
+        private bool IsLocalOwnerForStealth()
+        {
+            var netObj = GetComponent<Unity.Netcode.NetworkObject>();
+            if (netObj != null && netObj.IsSpawned)
+                return netObj.IsOwner;
+            return movement != null && movement.IsPlayerControlled;
+        }
+
+        private static bool IsSharedScreenLocalVs()
+        {
+            var mm = Perretes.Networking.PerretesMatchManager.Instance;
+            return mm != null && mm.CurrentMode == Perretes.Networking.PerretesGameMode.LocalTwoPlayer;
+        }
+
+        private void EnsureStealthGhostMaterialsBuilt()
+        {
+            if (originalBodyMaterials.Count == bodyRenderers.Count && stealthGhostMaterials.Count == bodyRenderers.Count)
+                return;
+
+            originalBodyMaterials.Clear();
+            stealthGhostMaterials.Clear();
+
+            Shader ghostShader = Shader.Find("Perretes/SmashStealthGhost");
+            if (ghostShader == null) ghostShader = Shader.Find("Universal Render Pipeline/Unlit");
+
+            for (int i = 0; i < bodyRenderers.Count; i++)
+            {
+                Renderer r = bodyRenderers[i];
+                Material[] orig = r != null ? r.sharedMaterials : System.Array.Empty<Material>();
+                originalBodyMaterials.Add(orig);
+
+                Material[] ghosts = new Material[orig.Length];
+                for (int m = 0; m < orig.Length; m++)
+                {
+                    Material src = orig[m];
+                    Material gm = new Material(ghostShader);
+                    if (src != null)
+                    {
+                        string texProp = src.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
+                        if (src.HasProperty(texProp))
+                        {
+                            Texture t = src.GetTexture(texProp);
+                            if (t != null && gm.HasProperty("_BaseMap"))
+                            {
+                                gm.SetTexture("_BaseMap", t);
+                                gm.SetTextureScale("_BaseMap", src.GetTextureScale(texProp));
+                                gm.SetTextureOffset("_BaseMap", src.GetTextureOffset(texProp));
+                            }
+                        }
+                        if (src.HasProperty("_BaseColor") && gm.HasProperty("_BaseColor"))
+                            gm.SetColor("_BaseColor", src.GetColor("_BaseColor"));
+                    }
+                    ghosts[m] = gm;
+                }
+                stealthGhostMaterials.Add(ghosts);
+            }
+        }
+
+        private void UpdateStealthInvisibilityVisuals()
+        {
+            if (isShowroomScene || health == null) return;
+            bool wantStealth = health.IsInvisible;
+
+            if (wantStealth && !stealthVisualActive)
+            {
+                EnsureStealthGhostMaterialsBuilt();
+                stealthVisualActive = true;
+
+                bool isOwner = IsLocalOwnerForStealth();
+                bool sharedLocal = IsSharedScreenLocalVs();
+                // Online Owner / Entrenamiento: claramente visible (0.60) con borde cian brillante;
+                // Rivales Online: casi invisible (0.08); Local 2P pantalla compartida: muy translucido (0.14)
+                float targetAlpha = isOwner && !sharedLocal ? 0.60f : (sharedLocal ? 0.14f : 0.08f);
+                float rimInt = isOwner && !sharedLocal ? 1.75f : (sharedLocal ? 0.75f : 0.45f);
+
+                for (int i = 0; i < bodyRenderers.Count; i++)
+                {
+                    Renderer r = bodyRenderers[i];
+                    if (r == null || i >= stealthGhostMaterials.Count) continue;
+                    Material[] ghosts = stealthGhostMaterials[i];
+                    for (int m = 0; m < ghosts.Length; m++)
+                    {
+                        if (ghosts[m] == null) continue;
+                        if (ghosts[m].HasProperty("_StealthAlpha")) ghosts[m].SetFloat("_StealthAlpha", targetAlpha);
+                        if (ghosts[m].HasProperty("_GhostRimIntensity")) ghosts[m].SetFloat("_GhostRimIntensity", rimInt);
+                    }
+                    r.sharedMaterials = ghosts;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+            else if (!wantStealth && stealthVisualActive)
+            {
+                stealthVisualActive = false;
+                for (int i = 0; i < bodyRenderers.Count; i++)
+                {
+                    Renderer r = bodyRenderers[i];
+                    if (r == null || i >= originalBodyMaterials.Count) continue;
+                    r.sharedMaterials = originalBodyMaterials[i];
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                }
+
+                var dir = SmashVisualFeelDirector.EnsureInstance();
+                if (dir != null)
+                {
+                    dir.SpawnImpactSmokeBurst(transform.position + Vector3.up * 0.45f, Vector2.up, 5, 0.85f);
+                }
             }
         }
     }

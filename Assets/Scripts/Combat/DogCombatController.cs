@@ -291,6 +291,14 @@ namespace Perretes.Combat
             {
                 StartClipPlayable(ability);
             }
+            else if (ability.UseNordinToyHideAnimation && ProceduralAnimator != null)
+            {
+                ProceduralAnimator.TriggerNordinHideAnimation(
+                    ability.StartupDuration,
+                    ability.ActiveDuration,
+                    ability.RecoveryDuration
+                );
+            }
             else if (ability.UseProceduralUniversalBite && ProceduralAnimator != null)
             {
                 ProceduralAnimator.TriggerProceduralBite(
@@ -372,6 +380,23 @@ namespace Perretes.Combat
                 {
                     singleTriggerApplied = true;
                     FireProjectileVariant(currentAbility);
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.SelfInvisibility)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    float dur = currentAbility.InvisibilityDuration > 0.1f ? currentAbility.InvisibilityDuration : 5.0f;
+                    HealthAndStatus.ApplyInvisibility(dur);
+
+                    var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+                    if (feelDir != null)
+                    {
+                        feelDir.SpawnImpactSmokeBurst(transform.position + Vector3.up * 0.45f, Vector2.up, 7, 1.1f);
+                    }
                 }
                 return;
             }
@@ -520,6 +545,11 @@ namespace Perretes.Combat
             if (ProceduralAnimator != null)
             {
                 ProceduralAnimator.ClearClipBoneMask();
+            }
+            Transform palmerita = transform.Find("Dog_Armature/Palmerita_3D");
+            if (palmerita != null && palmerita.gameObject.activeSelf)
+            {
+                palmerita.gameObject.SetActive(false);
             }
         }
 

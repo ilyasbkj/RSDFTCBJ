@@ -2259,7 +2259,7 @@ Canvas:
   m_OverridePixelPerfect: 0
   m_SortingBucketNormalizedSize: 0
   m_VertexColorAlwaysGammaSpace: 0
-  m_AdditionalShaderChannelsFlag: 0
+  m_AdditionalShaderChannelsFlag: 25
   m_UpdateRectTransformForStandalone: 0
   m_SortingLayerID: 0
   m_SortingOrder: 90
@@ -3984,7 +3984,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4291254783
   m_fontColor: {r: 1, g: 0.35, b: 0.78, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -3997,7 +3997,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -4282,7 +4282,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4294964569
   m_fontColor: {r: 0.35, g: 0.96, b: 1, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -4295,7 +4295,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -7056,8 +7056,8 @@ RectTransform:
   - {fileID: 265264119}
   m_Father: {fileID: 44651354}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 390, y: 168}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -8167,7 +8167,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4292276991
   m_fontColor: {r: 1, g: 0.95, b: 0.84, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -8180,7 +8180,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -9619,6 +9619,21 @@ MonoBehaviour:
     ThemeColor: {r: 0.95, g: 0.24, b: 0.38, a: 1}
     SecondaryColor: {r: 0.65, g: 0.32, b: 1, a: 1}
     FighterPrefab: {fileID: 5897412281159386475, guid: 6765b9c3a321f494dbd05a7e4e37bd3c, type: 3}
+  - Id: 2
+    DisplayName: Nordin
+    BreedLabel: Bull Terrier
+    FighterClass: 2
+    ClassDisplayLabel: SIGILO
+    Description: "El maestro del camuflaje callejero. Mira a c\xE1mara, se esconde
+      detr\xE1s de un juguetito min\xFAsculo y se vuelve invisible durante 5 segundos."
+    MovesSummary: "KIT: Mordisco \xB7 Escondite Invisible (5s) \xB7 Curaci\xF3n"
+    StatPower: 8
+    StatSpeed: 9
+    StatTankiness: 7
+    MasteryLevel: 10
+    ThemeColor: {r: 0.14, g: 0.88, b: 0.98, a: 1}
+    SecondaryColor: {r: 0.75, g: 0.98, b: 1, a: 1}
+    FighterPrefab: {fileID: 5494281578800820329, guid: 273c1022eb0b47c4ca9051b2bed5fae5, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"
@@ -10669,7 +10684,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -11738,7 +11753,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -13086,7 +13101,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4279700749
   m_fontColor: {r: 0.05, g: 0.05, b: 0.09, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -13099,7 +13114,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -13917,8 +13932,8 @@ RectTransform:
   - {fileID: 1850205436}
   m_Father: {fileID: 44651354}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 390, y: 168}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -22401,7 +22416,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4287627079
   m_fontColor: {r: 0.28, g: 1, b: 0.56, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -22414,7 +22429,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -25131,6 +25146,79 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 9960db806b2ae55468abf1cff9e83514, type: 3}
   m_PrefabInstance: {fileID: 2146004360}
   m_PrefabAsset: {fileID: 0}
+--- !u!1001 &2246972134475372808
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -2.046
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.00000011920929
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -0.018
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.70710653
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.70710707
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 90
+      objectReference: {fileID: 0}
+    - target: {fileID: 2553621429992991812, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2899079584525776638, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_Name
+      value: bull_terrier_3d_model_DogRig
+      objectReference: {fileID: 0}
+    - target: {fileID: 3095564643763439800, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: m_InScenePlaced
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3095564643763439800, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: GlobalObjectIdHash
+      value: 428456063
+      objectReference: {fileID: 0}
+    - target: {fileID: 3095564643763439800, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: InScenePlacedSourceGlobalObjectIdHash
+      value: 3045091480
+      objectReference: {fileID: 0}
+    - target: {fileID: 7890605132589831168, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
+      propertyPath: StageBounds
+      value: 
+      objectReference: {fileID: 1615573872}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: a08d83b842d4aea4cad9533168d959ab, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -25150,3 +25238,4 @@ SceneRoots:
   - {fileID: 858571875}
   - {fileID: 77148061}
   - {fileID: 757706284}
+  - {fileID: 2246972134475372808}

@@ -1120,6 +1120,12 @@ namespace Perretes.UI
                         string stLabel = sleep ? "DORMIDO Zzz" : "ATURDIDO";
                         c.HazardStampTmp.text = $"{stLabel} {c.Target.StatusRemainingTime:F1}s";
                     }
+                    else if (c.Target.IsInvisible)
+                    {
+                        c.HazardStampObj.SetActive(true);
+                        c.HazardStampBg.color = new Color(0.08f, 0.78f, 0.96f, 0.96f);
+                        c.HazardStampTmp.text = $"INVISIBLE {c.Target.InvisibilityRemainingTime:F1}s";
+                    }
                     else if (isRageCritical)
                     {
                         c.HazardStampObj.SetActive(true);
@@ -1302,7 +1308,7 @@ namespace Perretes.UI
                 FighterCardUI card = i < cards.Count ? cards[i] : null;
                 DogHealthAndStatus fighter = card != null ? card.Target : null;
 
-                if (fighter == null || fighter.IsKO)
+                if (fighter == null || fighter.IsKO || fighter.IsInvisible)
                 {
                     if (lupas[i] != null && lupas[i].RootObj != null && lupas[i].RootObj.activeSelf)
                         lupas[i].RootObj.SetActive(false);

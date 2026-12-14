@@ -119,6 +119,15 @@ namespace Perretes.AnimationSystem
         private float biteRecovery = 0.16f;
         private int biteRollSide = 1;
 
+        // Estado de animacion comica de NORDIN (mirar a camara y esconderse tras el juguetito plano)
+        private bool nordinHideActive;
+        private float nordinHideElapsed;
+        private float nordinHideStartup = 0.35f;
+        private float nordinHideActiveDur = 0.55f;
+        private float nordinHideRecovery = 0.25f;
+        private Transform cachedToyHideProp;
+        private bool toyHidePropSearched;
+
         // Suavizado secundario (Follow-Through)
         private float smoothedEarFlapDeg;
         private float smoothedEarPitchDeg;
@@ -139,6 +148,35 @@ namespace Perretes.AnimationSystem
         private readonly Vector3[] lastSolvedHipToAnkle = new Vector3[4];
         private readonly Vector3[] smoothedAirHipToPaw = new Vector3[4];
         private bool initialized;
+
+        /// <summary>
+        /// Dispara la animacion comica de Nordin: mira a camara, levanta la pata delantera sujetando
+        /// el plano "Prop_JuguetitoEscondite" delante de la cara intentando esconderse y luego vuelve a 4 patas.
+        /// </summary>
+        public void TriggerNordinHideAnimation(float startup = 0.35f, float activeDuration = 0.55f, float recovery = 0.25f)
+        {
+            nordinHideActive = true;
+            nordinHideElapsed = 0f;
+            nordinHideStartup = Mathf.Max(0.08f, startup);
+            nordinHideActiveDur = Mathf.Max(0.15f, activeDuration);
+            nordinHideRecovery = Mathf.Max(0.08f, recovery);
+        }
+
+        private Transform FindToyHideProp()
+        {
+            if (toyHidePropSearched) return cachedToyHideProp;
+            toyHidePropSearched = true;
+            var all = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].name == "Prop_JuguetitoEscondite")
+                {
+                    cachedToyHideProp = all[i];
+                    break;
+                }
+            }
+            return cachedToyHideProp;
+        }
 
         private void Awake()
         {
@@ -492,6 +530,104 @@ namespace Perretes.AnimationSystem
 
             // 4. Resolver Two-Bone IK y articulacion real de munecas/corvejones/zarpas
             SolveFourLegsIK(dt, ankleTargets, pawPitches);
+
+            // 5. Animacion comica de escondite de Nordin (mirar a camara + plano juguetito delante de la cara)
+            if (nordinHideActive)
+            {
+                ApplyNordinToyHideOverlay(dt);
+            }
+        }
+
+        private void ApplyNordinToyHideOverlay(float dt)
+        {
+            nordinHideElapsed += dt;
+            float total = nordinHideStartup + nordinHideActiveDur + nordinHideRecovery;
+            Transform toyProp = FindToyHideProp();
+
+            if (nordinHideElapsed >= total)
+            {
+                nordinHideActive = false;
+                if (toyProp != null) toyProp.gameObject.SetActive(false);
+                return;
+            }
+
+            float blend;
+            float hideDuck = 0f;
+            bool showToy = true;
+
+            if (nordinHideElapsed < nordinHideStartup)
+            {
+                float u = nordinHideElapsed / nordinHideStartup;
+                blend = Mathf.SmoothStep(0f, 1f, u);
+            }
+            else if (nordinHideElapsed < nordinHideStartup + nordinHideActiveDur)
+            {
+                blend = 1f;
+                float u = (nordinHideElapsed - nordinHideStartup) / nordinHideActiveDur;
+                hideDuck = Mathf.Sin(u * Mathf.PI);
+            }
+            else
+            {
+                float u = (nordinHideElapsed - nordinHideStartup - nordinHideActiveDur) / nordinHideRecovery;
+                blend = 1f - Mathf.SmoothStep(0f, 1f, u);
+                showToy = u < 0.35f;
+            }
+
+            Vector3 rootRight = transform.right;
+            Vector3 rootUp = transform.up;
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+
+            // 1. Sentarse/incorporarse ligeramente de forma graciosa y luego agacharse tras el juguetito
+            if (RigBinder.Pelvis != null)
+            {
+                RigBinder.Pelvis.position += Vector3.down * ((0.06f + hideDuck * 0.05f) * blend);
+                RotateWorldAxis(RigBinder.Pelvis, rootRight, (-16f + hideDuck * 6f) * blend);
+            }
+            if (RigBinder.Spine01 != null) RotateWorldAxis(RigBinder.Spine01, rootRight, -10f * blend);
+            if (RigBinder.Spine02 != null) RotateWorldAxis(RigBinder.Spine02, rootRight, -8f * blend);
+
+            // 2. Girar cuello y cabeza mirando DIRECTAMENTE a la camara (-Z mundo) con mirada traviesa!
+            // Si mira a +X (+90 deg Y), girar +80 deg en Y lo enfoca a -Z; si mira a -X (-90 deg Y), girar -80 deg en Y lo enfoca a -Z.
+            float lookAtCamYaw = facing >= 0 ? 82f : -82f;
+            if (RigBinder.Neck != null)
+            {
+                RotateWorldAxis(RigBinder.Neck, rootUp, lookAtCamYaw * 0.45f * blend);
+                RotateWorldAxis(RigBinder.Neck, rootRight, (14f + hideDuck * 8f) * blend);
+            }
+            if (RigBinder.Head != null)
+            {
+                RotateWorldAxis(RigBinder.Head, rootUp, lookAtCamYaw * 0.55f * blend);
+                RotateWorldAxis(RigBinder.Head, rootRight, (10f + hideDuck * 6f) * blend);
+            }
+
+            // Orejas nerviosas moviendose mientras "se esconde"
+            float earWiggle = Mathf.Sin(nordinHideElapsed * 24f) * 14f * blend;
+            if (RigBinder.EarL != null) RotateWorldAxis(RigBinder.EarL, transform.forward, earWiggle);
+            if (RigBinder.EarR != null) RotateWorldAxis(RigBinder.EarR, transform.forward, -earWiggle);
+
+            // 3. Levantar la pata delantera que da hacia la camara sujetando el juguetito plano delante de su cara
+            DogLegLimbRefs holdLeg = facing >= 0 ? RigBinder.FrontLegR : RigBinder.FrontLegL;
+            if (holdLeg.IsValid)
+            {
+                RotateWorldAxis(holdLeg.UpperLeg, rootRight, -78f * blend);
+                RotateWorldAxis(holdLeg.UpperLeg, rootUp, (facing >= 0 ? 28f : -28f) * blend);
+                RotateWorldAxis(holdLeg.LowerLeg, rootRight, -42f * blend);
+                RotateWorldAxis(holdLeg.Paw, rootRight, 25f * blend);
+            }
+
+            // 4. Mostrar el plano "Prop_JuguetitoEscondite" justo delante de la cara mirando a camara (-Z)
+            if (toyProp != null)
+            {
+                toyProp.gameObject.SetActive(showToy);
+                if (showToy)
+                {
+                    Transform faceRef = RigBinder.Head != null ? RigBinder.Head : transform;
+                    Vector3 facePos = faceRef.position;
+                    // Colocarlo un poquito delante de la cara hacia la camara (-Z) para que tape el hocico pero se le vea el cuerpo!
+                    toyProp.position = facePos + new Vector3(0f, -0.02f + hideDuck * 0.03f, -0.34f);
+                    toyProp.rotation = Quaternion.Euler(0f, 0f, Mathf.Sin(nordinHideElapsed * 12f) * 5f * blend);
+                }
+            }
         }
 
         private void RestoreBasePose(float w)
