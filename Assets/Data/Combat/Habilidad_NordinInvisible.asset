@@ -16,9 +16,9 @@ MonoBehaviour:
   Description: "Se esconde detr\xE1s de su Palmerita de cart\xF3n y se vuelve invisible
     durante 5 segundos."
   UiBadgeColor: {r: 0.14, g: 0.88, b: 0.98, a: 1}
-  StartupDuration: 0.24166666
-  ActiveDuration: 0.15466666
-  RecoveryDuration: 0.10633333
+  StartupDuration: 0.43499997
+  ActiveDuration: 0.06
+  RecoveryDuration: 0.06
   Cooldown: 9
   LockMovement: 1
   EffectType: 4

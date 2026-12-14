@@ -193,7 +193,18 @@ namespace Perretes.Movement
             {
                 controller.enabled = false;
             }
-            transform.position = Vector3.Lerp(transform.position, targetPos, Mathf.Clamp01(dt * 18f));
+            // Prediccion ligera por velocidad + suavizado exponencial independiente de FPS (evita tirones y lag visual)
+            Vector3 predicted = targetPos + new Vector3(vel.x, vel.y, 0f) * 0.025f;
+            float distSq = (predicted - transform.position).sqrMagnitude;
+            if (distSq > 20f)
+            {
+                transform.position = targetPos;
+            }
+            else
+            {
+                float t = 1f - Mathf.Exp(-24f * dt);
+                transform.position = Vector3.Lerp(transform.position, predicted, t);
+            }
             SmoothVisualTurnaround(dt);
         }
 

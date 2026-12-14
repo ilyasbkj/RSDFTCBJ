@@ -49,6 +49,29 @@ namespace Perretes.EditorTools
 
             // 1. Cargar InvNord.anim (animacion manual del usuario con Dog_Armature/Palmerita_3D)
             AnimationClip invNordClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(InvNordAnimPath);
+            if (invNordClip != null)
+            {
+                // Quitar solo m_LocalPosition en el root (path "") si se grabo por accidente la posicion de escena,
+                // para que Nordin no se teletransporte a (-2.96, 0, -0.36) al lanzar la habilidad!
+                // Mantenemos intacta su rotacion (y: 180 mirando a camara), todos los huesos y Palmerita_3D.
+                var bindings = AnimationUtility.GetCurveBindings(invNordClip);
+                bool strippedRootPos = false;
+                for (int b = 0; b < bindings.Length; b++)
+                {
+                    if (string.IsNullOrEmpty(bindings[b].path) &&
+                        bindings[b].type == typeof(Transform) &&
+                        bindings[b].propertyName.StartsWith("m_LocalPosition"))
+                    {
+                        AnimationUtility.SetEditorCurve(invNordClip, bindings[b], null);
+                        strippedRootPos = true;
+                    }
+                }
+                if (strippedRootPos)
+                {
+                    EditorUtility.SetDirty(invNordClip);
+                    Debug.Log("[PerretesNordinSetup] Eliminada curva accidental m_LocalPosition del root en InvNord.anim para que Nordin no se teletransporte.");
+                }
+            }
             float clipLen = invNordClip != null && invNordClip.length > 0.05f ? invNordClip.length : 0.4833f;
 
             // 2. Crear o actualizar la Habilidad Especial de Nordin: "Escondite" (5s Invisible + InvNord.anim)
@@ -61,9 +84,9 @@ namespace Perretes.EditorTools
             hideAbility.AbilityName = "Escondite";
             hideAbility.Description = "Se esconde detrás de su Palmerita de cartón y se vuelve invisible durante 5 segundos.";
             hideAbility.UiBadgeColor = new Color(0.14f, 0.88f, 0.98f, 1f);
-            hideAbility.StartupDuration = clipLen * 0.50f;
-            hideAbility.ActiveDuration = clipLen * 0.32f;
-            hideAbility.RecoveryDuration = clipLen * 0.22f;
+            hideAbility.StartupDuration = clipLen * 0.90f;
+            hideAbility.ActiveDuration = 0.06f;
+            hideAbility.RecoveryDuration = 0.06f;
             hideAbility.Cooldown = 9.0f;
             hideAbility.LockMovement = true;
             hideAbility.EffectType = DogAbilityEffectType.SelfInvisibility;
@@ -122,6 +145,11 @@ namespace Perretes.EditorTools
             temp.name = "Nordin";
             temp.transform.position = Vector3.zero;
             temp.transform.rotation = Quaternion.identity;
+
+            // Restaurar la Bind Pose limpia y 100% simetrica de todos los huesos desde el FBX original
+            // (corrige patas delanteras torcidas por haber guardado el prefab con una pose de animacion,
+            //  manteniendo intacta Dog_Armature/Palmerita_3D!)
+            RestoreCleanBindPoseFromFbx(temp, "Assets/Perros/Nordin/bull_terrier_3d_model_DogRig.fbx");
 
             PerretesAutoDogBuilderEditor.ConfigureDogFighterInstance(temp, addNetworkComponents: true, upgradeCartoonMaterials: true);
 
@@ -273,6 +301,39 @@ namespace Perretes.EditorTools
             });
 
             return list.ToArray();
+        }
+
+        private static void RestoreCleanBindPoseFromFbx(GameObject targetRoot, string cleanFbxPath)
+        {
+            GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(cleanFbxPath);
+            if (fbxAsset == null || targetRoot == null) return;
+
+            var cleanBones = new Dictionary<string, Transform>();
+            var fbxTransforms = fbxAsset.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < fbxTransforms.Length; i++)
+            {
+                Transform t = fbxTransforms[i];
+                if (t == fbxAsset.transform) continue;
+                if (!cleanBones.ContainsKey(t.name))
+                    cleanBones[t.name] = t;
+            }
+
+            var targetTransforms = targetRoot.GetComponentsInChildren<Transform>(true);
+            int restored = 0;
+            for (int i = 0; i < targetTransforms.Length; i++)
+            {
+                Transform t = targetTransforms[i];
+                if (t == targetRoot.transform) continue;
+                if (t.name.Contains("Palmerita")) continue;
+                if (cleanBones.TryGetValue(t.name, out Transform clean))
+                {
+                    t.localPosition = clean.localPosition;
+                    t.localRotation = clean.localRotation;
+                    t.localScale = clean.localScale;
+                    restored++;
+                }
+            }
+            Debug.Log($"[PerretesNordinSetup] Bind Pose limpia y simetrica restaurada en {restored} huesos desde {cleanFbxPath}.");
         }
 
         private static void EnsureFolder(string parent, string child)

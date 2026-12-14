@@ -25,9 +25,9 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _ZoomIntensity: 0.0068744314
+    - _ZoomIntensity: 0.01573199
     m_Colors:
-    - _FocusViewport: {r: 0.54451954, g: 0.4578842, b: 0, a: 0}
+    - _FocusViewport: {r: 0.5450687, g: 0.46253815, b: 0, a: 0}
     - _LeftColor: {r: 0.04, g: 0.78, b: 1, a: 1}
     - _RightColor: {r: 1, g: 0.1, b: 0.26, a: 1}
   m_BuildTextureStacks: []

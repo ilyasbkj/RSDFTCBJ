@@ -330,9 +330,13 @@ namespace Perretes.EditorTools
             if (binder == null) binder = root.AddComponent<DogRigBinder>();
             binder.AutoBind();
 
-            // 3. Limpiar Animator controller por defecto si hubiera para que IK procedural funcione libre
+            // 3. Asegurar Animator habilitado sin Controller (necesario para PlayableGraph de AnimationClips manuales)
             var anim = root.GetComponent<Animator>();
-            if (anim != null) anim.runtimeAnimatorController = null;
+            if (anim == null) anim = root.AddComponent<Animator>();
+            anim.enabled = true;
+            anim.runtimeAnimatorController = null;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
             // 4. DogFighterMovement25D
             var mov = root.GetComponent<DogFighterMovement25D>();

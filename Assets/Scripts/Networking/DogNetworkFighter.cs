@@ -231,5 +231,30 @@ namespace Perretes.Networking
             combat.TryStartAbility((DogAbilitySlot)slotByte);
             suppressLocalAbilityBroadcast = false;
         }
+
+        /// <summary>
+        /// Llamado por el Servidor cuando este perro recibe un golpe autoritativo:
+        /// envia el empujon (knockback) exacto al Owner para que vuele sincronizado en su pantalla!
+        /// </summary>
+        public void ServerSendKnockbackToOwner(Vector2 knockbackWorld)
+        {
+            if (!IsServer || !IsSpawned) return;
+            if (IsOwner)
+            {
+                if (movement != null) movement.ApplyExternalImpulse(knockbackWorld);
+                return;
+            }
+            ApplyKnockbackOwnerRpc(knockbackWorld);
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void ApplyKnockbackOwnerRpc(Vector2 knockbackWorld)
+        {
+            if (movement != null && (health == null || !health.IsKO))
+            {
+                float resist = (health != null && health.Profile != null) ? Mathf.Max(0.4f, health.Profile.KnockbackResistance) : 1f;
+                movement.ApplyExternalImpulse(knockbackWorld / resist);
+            }
+        }
     }
 }

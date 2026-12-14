@@ -111,7 +111,8 @@ namespace Perretes.Combat
                 HealthAndStatus.Profile = Profile;
             }
 
-            cachedAnimator = GetComponentInChildren<Animator>();
+            cachedAnimator = GetComponent<Animator>();
+            if (cachedAnimator == null) cachedAnimator = GetComponentInChildren<Animator>(true);
         }
 
         private void OnDisable()
@@ -356,6 +357,12 @@ namespace Perretes.Combat
             }
         }
 
+        private static bool IsOnlineClientWithoutAuthority()
+        {
+            var nm = Unity.Netcode.NetworkManager.Singleton;
+            return nm != null && nm.IsListening && !nm.IsServer;
+        }
+
         private void ExecuteActiveFrameEffect()
         {
             if (currentAbility.EffectType == DogAbilityEffectType.SelfHeal)
@@ -363,7 +370,10 @@ namespace Perretes.Combat
                 if (!singleTriggerApplied)
                 {
                     singleTriggerApplied = true;
-                    HealthAndStatus.Heal(currentAbility.HealAmount);
+                    if (!IsOnlineClientWithoutAuthority())
+                    {
+                        HealthAndStatus.Heal(currentAbility.HealAmount);
+                    }
                     SpawnVfxAtSocket(currentAbility.ImpactVfxPrefab, currentAbility.PropSocket);
 
                     // Soltar bocanada comica de humo por la boca al fumar el porro/cigarro
@@ -389,8 +399,11 @@ namespace Perretes.Combat
                 if (!singleTriggerApplied)
                 {
                     singleTriggerApplied = true;
-                    float dur = currentAbility.InvisibilityDuration > 0.1f ? currentAbility.InvisibilityDuration : 5.0f;
-                    HealthAndStatus.ApplyInvisibility(dur);
+                    if (!IsOnlineClientWithoutAuthority())
+                    {
+                        float dur = currentAbility.InvisibilityDuration > 0.1f ? currentAbility.InvisibilityDuration : 5.0f;
+                        HealthAndStatus.ApplyInvisibility(dur);
+                    }
 
                     var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
                     if (feelDir != null)
@@ -400,6 +413,10 @@ namespace Perretes.Combat
                 }
                 return;
             }
+
+            // En Multijugador Online, SOLO el Servidor aplica dano/KO/estados autoritativos
+            // (evita muertes falsas en clientes por latencia de red!)
+            if (IsOnlineClientWithoutAuthority()) return;
 
             // MeleeHit o AreaEffect: buscar otros DogHealthAndStatus dentro del radio de la hitbox
             Vector3 hitboxCenter = ComputeHitboxWorldCenter(currentAbility);
@@ -452,6 +469,13 @@ namespace Perretes.Combat
 
                     target.TakeDamage(currentAbility.Damage, kb, gameObject);
 
+                    // En Online, enviar el knockback autoritativo al Owner del perro golpeado
+                    var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
+                    if (targetNet != null && targetNet.IsServer && targetNet.IsSpawned)
+                    {
+                        targetNet.ServerSendKnockbackToOwner(kb);
+                    }
+
                     if (currentAbility.InflictedStatus != DogStatusType.None && currentAbility.StatusDuration > 0f)
                     {
                         target.ApplyStatus(currentAbility.InflictedStatus, currentAbility.StatusDuration);
@@ -502,19 +526,29 @@ namespace Perretes.Combat
 
             if (cachedAnimator == null)
             {
-                cachedAnimator = GetComponentInChildren<Animator>();
+                cachedAnimator = GetComponent<Animator>();
+                if (cachedAnimator == null) cachedAnimator = GetComponentInChildren<Animator>(true);
                 if (cachedAnimator == null)
                 {
                     cachedAnimator = gameObject.AddComponent<Animator>();
                 }
             }
 
+            // Critico: si el Animator estaba desactivado en el prefab (m_Enabled: 0),
+            // PlayableGraph NO evalua ninguna curva del AnimationClip!
+            cachedAnimator.enabled = true;
+            cachedAnimator.applyRootMotion = false;
+            cachedAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
             clipGraph = PlayableGraph.Create($"DogAbility_{ability.AbilityName}");
             clipGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             var playableOutput = AnimationPlayableOutput.Create(clipGraph, "Animation", cachedAnimator);
             var clipPlayable = AnimationClipPlayable.Create(clipGraph, ability.Clip);
+            clipPlayable.SetTime(0.0);
+            clipPlayable.SetSpeed(1.0);
             playableOutput.SetSourcePlayable(clipPlayable);
             clipGraph.Play();
+            clipGraph.Evaluate(0f);
             clipGraphValid = true;
 
             if (ability.BlendClipWithLocomotion && ProceduralAnimator != null)
@@ -528,8 +562,12 @@ namespace Perretes.Combat
             }
             else
             {
-                // Modo cuerpo completo: baja el IK procedural para que mande la animacion manual
-                if (ProceduralAnimator != null) ProceduralAnimator.ClearClipBoneMask();
+                // Modo cuerpo completo: libera de inmediato el IK procedural para que mande el clip desde el frame 1
+                if (ProceduralAnimator != null)
+                {
+                    ProceduralAnimator.ClearClipBoneMask();
+                    ProceduralAnimator.LocomotionWeight = 0f;
+                }
                 targetLocomotionWeight = 0f;
                 currentBlendSpeed = 1f / Mathf.Max(0.02f, ability.BlendInTime);
             }

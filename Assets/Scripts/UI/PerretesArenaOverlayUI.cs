@@ -320,6 +320,11 @@ namespace Perretes.UI
 
             RebuildArenaVoteButtonsIfNeeded();
             RefreshArenaVoteButtonsVisuals(isOnline);
+            if (victoryArenasRowRt != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(victoryArenasRowRt);
+                Canvas.ForceUpdateCanvases();
+            }
         }
 
         private void RebuildArenaVoteButtonsIfNeeded()
@@ -341,10 +346,15 @@ namespace Perretes.UI
                     ? mm.Arenas[i].DisplayName
                     : (i == 0 ? "DESIERTO SALOON" : "COLISEO NEÓN");
 
-                var btnGo = new GameObject($"ArenaVoteBtn_{i}", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button), typeof(StylizedButtonJuice));
+                var btnGo = new GameObject($"ArenaVoteBtn_{i}", typeof(RectTransform), typeof(LayoutElement), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button), typeof(StylizedButtonJuice));
                 btnGo.transform.SetParent(victoryArenasRowRt, false);
                 var rt = btnGo.GetComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(290f, 84f);
+                rt.sizeDelta = new Vector2(310f, 88f);
+                var le = btnGo.GetComponent<LayoutElement>();
+                le.preferredWidth = 310f;
+                le.preferredHeight = 88f;
+                le.minWidth = 250f;
+                le.flexibleWidth = 0f;
 
                 var bg = btnGo.GetComponent<UnityEngine.UI.Image>();
                 PerretesCartoonUIArt.ApplyComicImage(bg, new Color(0.14f, 0.16f, 0.28f, 0.96f));
@@ -371,6 +381,9 @@ namespace Perretes.UI
                 voteTmp.rectTransform.offsetMax = new Vector2(-10f, 0f);
                 arenaVoteTmps.Add(voteTmp);
             }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(victoryArenasRowRt);
+            Canvas.ForceUpdateCanvases();
         }
 
         private void OnArenaOptionClicked(int arenaIdx)

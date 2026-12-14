@@ -9619,6 +9619,21 @@ MonoBehaviour:
     ThemeColor: {r: 0.95, g: 0.24, b: 0.38, a: 1}
     SecondaryColor: {r: 0.65, g: 0.32, b: 1, a: 1}
     FighterPrefab: {fileID: 5897412281159386475, guid: 6765b9c3a321f494dbd05a7e4e37bd3c, type: 3}
+  - Id: 3
+    DisplayName: Modelo_PruebaRig
+    BreedLabel: CALLEJERO
+    FighterClass: 1
+    ClassDisplayLabel: LUCHADOR
+    Description: Modelo_PruebaRig se une al ring callejero de Rachidia listo para
+      repartir mordiscos y habilidades especiales.
+    MovesSummary: "KIT: Mordisco \xB7 Habilidad Especial \xB7 Curaci\xF3n"
+    StatPower: 8
+    StatSpeed: 8
+    StatTankiness: 8
+    MasteryLevel: 1
+    ThemeColor: {r: 0.18, g: 0.76, b: 1, a: 1}
+    SecondaryColor: {r: 0.467, g: 0.844, b: 1, a: 1}
+    FighterPrefab: {fileID: 8428966039632663879, guid: a48bc27f8996984418647313ac3338de, type: 3}
   - Id: 2
     DisplayName: Nordin
     BreedLabel: Bull Terrier

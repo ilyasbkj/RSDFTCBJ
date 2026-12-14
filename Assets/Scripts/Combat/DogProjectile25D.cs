@@ -368,6 +368,15 @@ namespace Perretes.Combat
 
                 if (dx * dx + dy * dy <= combinedR * combinedR)
                 {
+                    // En Online, el cliente solo destruye el proyectil visualmente; SOLO el Servidor aplica dano y KO reales!
+                    var nm = Unity.Netcode.NetworkManager.Singleton;
+                    bool isOnlineClient = nm != null && nm.IsListening && !nm.IsServer;
+                    if (isOnlineClient)
+                    {
+                        SpawnImpactAndDestroy(transform.position);
+                        return true;
+                    }
+
                     float dirX = velocity2D.x >= 0f ? 1f : -1f;
                     Vector2 kb = new Vector2(dirX * knockbackBase.x, knockbackBase.y);
 
@@ -387,6 +396,12 @@ namespace Perretes.Combat
                     }
 
                     target.TakeDamage(damage, kb, ownerObj);
+
+                    var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
+                    if (targetNet != null && targetNet.IsServer && targetNet.IsSpawned)
+                    {
+                        targetNet.ServerSendKnockbackToOwner(kb);
+                    }
 
                     if (statusType != DogStatusType.None && statusDuration > 0f)
                     {
