@@ -103,6 +103,7 @@ namespace Perretes.Movement
         [SerializeField] private int airJumpsRemaining;
 
         private CharacterController controller;
+        private int baseMaxAirJumps;
         private float currentYaw;
         private float coyoteTimer;
         private float jumpBufferTimer;
@@ -134,6 +135,15 @@ namespace Perretes.Movement
         /// <summary>Bloquea input de movimiento temporalmente durante habilidades o estados (Dormido/Aturdido).</summary>
         public bool IsMovementLocked { get; set; }
 
+        /// <summary>Applies an extra temporary air jump without losing unused jumps when activated airborne.</summary>
+        public void SetTemporaryAirJumpBonus(int bonus)
+        {
+            MaxAirJumps = Mathf.Max(0, baseMaxAirJumps + bonus);
+            airJumpsRemaining = bonus > 0
+                ? Mathf.Max(airJumpsRemaining, MaxAirJumps)
+                : Mathf.Min(airJumpsRemaining, MaxAirJumps);
+        }
+
         /// <summary>Aplica un empujon externo (Knockback) respetando la fisica 2.5D.</summary>
         public void ApplyExternalImpulse(Vector2 impulse)
         {
@@ -156,6 +166,7 @@ namespace Perretes.Movement
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
+            baseMaxAirJumps = Mathf.Max(0, MaxAirJumps);
             if (RigBinder == null)
             {
                 RigBinder = GetComponentInChildren<DogRigBinder>();

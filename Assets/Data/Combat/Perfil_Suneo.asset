@@ -18,5 +18,5 @@ MonoBehaviour:
   MaxHealth: 100
   KnockbackResistance: 1
   BasicAttack: {fileID: 11400000, guid: 9a200374df26f4b4ba2d2776777f5f30, type: 2}
-  SpecialAbility: {fileID: 0}
+  SpecialAbility: {fileID: 11400000, guid: e80b2c56c5eedb64f8e57f11133f3a99, type: 2}
   HealAbility: {fileID: 0}
