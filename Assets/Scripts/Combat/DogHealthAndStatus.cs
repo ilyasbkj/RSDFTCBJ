@@ -72,6 +72,7 @@ namespace Perretes.Combat
         public float InvisibilityRemainingTime => invisibilityRemainingTime;
         public bool IsKO => isKO;
         public bool IsBurning => isBurning && !isKO;
+        internal bool IsBurningFrom(GameObject attacker) => IsBurning && attacker != null && burnAttacker == attacker;
         public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
         public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
         public bool LastHitWasBasicBite { get; private set; }

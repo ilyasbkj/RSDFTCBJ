@@ -93,6 +93,8 @@ namespace Perretes.Combat
         [Header("Tipo y Numeros de Combate")]
         public DogAbilityEffectType EffectType = DogAbilityEffectType.MeleeHit;
         [Min(0f)] public float Damage = 12f;
+        [Tooltip("Daño del básico contra un rival quemado por este luchador. Cero usa el daño base.")]
+        [Min(0f)] public float BasicDamageAgainstOwnBurn;
         [Min(0f)] public float HealAmount = 0f;
         [Tooltip("Empuje (X = horizontal en la direccion que miras, Y = elevacion vertical).")]
         public Vector2 KnockbackForce = new Vector2(4.5f, 2.2f);
