@@ -49,6 +49,7 @@ namespace Perretes.Combat
 
         // Eventos para el HUD estilo Smash Bros y efectos visuales
         public static event Action<DogHealthAndStatus, GameObject, float> OnAnyFighterDamaged;
+        public static event Action<DogHealthAndStatus, GameObject, float, bool> OnAnyFighterDamagedDetailed;
         public event Action<DogHealthAndStatus> OnHealthChanged;
         public event Action<DogHealthAndStatus, float> OnDamaged;
         public event Action<DogHealthAndStatus, float> OnHealed;
@@ -73,6 +74,8 @@ namespace Perretes.Combat
         public bool IsBurning => isBurning && !isKO;
         public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
         public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
+        public bool LastHitWasBasicBite { get; private set; }
+        public GameObject LastAttacker { get; private set; }
 
         public void SetLastKnockbackDir(Vector2 dir)
         {
@@ -148,16 +151,21 @@ namespace Perretes.Combat
             }
         }
 
-        public void TakeDamage(float amount, Vector2 knockbackWorld, GameObject attacker = null)
+        public void TakeDamage(float amount, Vector2 knockbackWorld, GameObject attacker = null, bool isBasicBite = false)
         {
-            ApplyDamage(amount, knockbackWorld, attacker, isPeriodic: false);
+            ApplyDamage(amount, knockbackWorld, attacker, isPeriodic: false, isBasicBite: isBasicBite);
         }
 
-        private void ApplyDamage(float amount, Vector2 knockbackWorld, GameObject attacker, bool isPeriodic)
+        private void ApplyDamage(float amount, Vector2 knockbackWorld, GameObject attacker, bool isPeriodic, bool isBasicBite = false)
         {
             if (isKO || amount < 0f) return;
 
             timeSinceLastHit = 0f;
+            if (!isPeriodic)
+            {
+                LastHitWasBasicBite = isBasicBite;
+                LastAttacker = attacker;
+            }
 
             // Recibir un golpe fuerte despierta al perro si estaba dormido (clasico de Smash / RPG)
             if (!isPeriodic && activeStatus == DogStatusType.Sleep && amount > 0.1f)
@@ -200,7 +208,11 @@ namespace Perretes.Combat
             }
 
             OnDamaged?.Invoke(this, amount);
-            if (!isPeriodic) OnAnyFighterDamaged?.Invoke(this, attacker, amount);
+            if (!isPeriodic)
+            {
+                OnAnyFighterDamaged?.Invoke(this, attacker, amount);
+                OnAnyFighterDamagedDetailed?.Invoke(this, attacker, amount, isBasicBite);
+            }
             OnHealthChanged?.Invoke(this);
 
             if (justKO)

@@ -18,6 +18,8 @@ namespace Perretes.Combat
         [Min(1f)] public float MaxHealth = 100f;
         [Tooltip("Resistencia al empuje (1 = normal, >1 = perro pesado como Bulldog, <1 = perro ligero como Chihuahua).")]
         [Range(0.4f, 2.5f)] public float KnockbackResistance = 1f;
+        [Tooltip("Cooldown personalizado del mordisco basico (en segundos) solo para este perro. 0 = usa el Cooldown del asset BasicAttack.")]
+        [Min(0f)] public float BasicAttackCooldownOverride = 0f;
 
         [Header("Kit de Habilidades (Modular)")]
         public DogAbilitySO BasicAttack;

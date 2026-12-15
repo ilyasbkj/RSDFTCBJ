@@ -38,6 +38,12 @@ namespace Perretes.Networking
         OnlineClient = 4
     }
 
+    public enum PerretesMatchRuleMode : byte
+    {
+        Normal = 0,
+        Cadenas = 1
+    }
+
     [Serializable]
     public struct DogCharacterEntry
     {

@@ -96,6 +96,22 @@ namespace Perretes.Networking
         public readonly NetworkVariable<int> SuddenDeathHitsP4 = new NetworkVariable<int>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        // Modo de juego (Normal vs Cadenas), cuenta regresiva de 3s y estado de la Cadena
+        public readonly NetworkVariable<byte> MatchRuleMode = new NetworkVariable<byte>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<float> PreMatchCountdown = new NetworkVariable<float>(
+            0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<int> ChainHolderSlot = new NetworkVariable<int>(
+            0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> ChainDroppedOnGround = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<Vector3> DroppedChainPos = new NetworkVariable<Vector3>(
+            Vector3.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         public event Action OnLobbyStateChanged;
 
         private Coroutine launchRoutine;
@@ -117,6 +133,8 @@ namespace Perretes.Networking
             MatchOver.OnValueChanged += HandleBoolVarChanged;
             WinnerSlotIndex.OnValueChanged += HandleIntVarChanged;
             WinnerName.OnValueChanged += HandleStringVarChanged;
+            MatchTimeLimitSeconds.OnValueChanged += HandleIntVarChanged;
+            MatchRuleMode.OnValueChanged += HandleByteVarChanged;
 
             if (IsServer)
             {
@@ -136,6 +154,11 @@ namespace Perretes.Networking
                 SuddenDeathHitsP2.Value = 0;
                 SuddenDeathHitsP3.Value = 0;
                 SuddenDeathHitsP4.Value = 0;
+                MatchRuleMode.Value = (byte)(PerretesMatchManager.Instance != null ? PerretesMatchManager.Instance.ConfiguredRuleMode : PerretesMatchRuleMode.Normal);
+                PreMatchCountdown.Value = 0f;
+                ChainHolderSlot.Value = 0;
+                ChainDroppedOnGround.Value = false;
+                DroppedChainPos.Value = Vector3.zero;
 
                 var mm = PerretesMatchManager.Instance;
                 var nm = NetworkManager.Singleton;
@@ -162,6 +185,8 @@ namespace Perretes.Networking
             MatchOver.OnValueChanged -= HandleBoolVarChanged;
             WinnerSlotIndex.OnValueChanged -= HandleIntVarChanged;
             WinnerName.OnValueChanged -= HandleStringVarChanged;
+            MatchTimeLimitSeconds.OnValueChanged -= HandleIntVarChanged;
+            MatchRuleMode.OnValueChanged -= HandleByteVarChanged;
 
             if (Instance == this) Instance = null;
             base.OnNetworkDespawn();
@@ -196,6 +221,31 @@ namespace Perretes.Networking
         private void HandleStringVarChanged(FixedString64Bytes _, FixedString64Bytes __)
         {
             OnLobbyStateChanged?.Invoke();
+        }
+
+        private void HandleByteVarChanged(byte _, byte __)
+        {
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Devuelve a todos los jugadores conectados a la escena del Menu Principal manteniendo la Lobby viva
+        /// para volver a elegir modo, tiempo, perro y arena sin desconectar a nadie.
+        /// </summary>
+        public void ServerReturnEveryoneToLobby()
+        {
+            if (!IsServer || !IsSpawned) return;
+            ServerResetForNewArena();
+
+            var mm = PerretesMatchManager.Instance;
+            if (mm != null) mm.ClearSpawnedOnlineClientsForLobbyReturn();
+
+            var nm = NetworkManager.Singleton;
+            if (nm != null && nm.SceneManager != null)
+            {
+                string menuScene = mm != null ? mm.MainMenuSceneName : "MainMenuScene";
+                nm.SceneManager.LoadScene(menuScene, UnityEngine.SceneManagement.LoadSceneMode.Single);
+            }
         }
 
         public event Action<byte> OnVictoryDance;
@@ -253,6 +303,26 @@ namespace Perretes.Networking
             SuddenDeathHitsP2.Value = 0;
             SuddenDeathHitsP3.Value = 0;
             SuddenDeathHitsP4.Value = 0;
+            PreMatchCountdown.Value = 3.0f;
+            ChainHolderSlot.Value = 0;
+            ChainDroppedOnGround.Value = false;
+            DroppedChainPos.Value = Vector3.zero;
+        }
+
+        public void ServerSetMatchRuleMode(PerretesMatchRuleMode mode)
+        {
+            if (!IsServer || !IsSpawned) return;
+            MatchRuleMode.Value = (byte)mode;
+            OnLobbyStateChanged?.Invoke();
+        }
+
+        public void ServerUpdateCountdownAndChain(float preMatchCountdown, int chainHolderSlot, bool chainDropped, Vector3 droppedPos)
+        {
+            if (!IsServer || !IsSpawned) return;
+            PreMatchCountdown.Value = Mathf.Max(0f, preMatchCountdown);
+            ChainHolderSlot.Value = chainHolderSlot;
+            ChainDroppedOnGround.Value = chainDropped;
+            DroppedChainPos.Value = droppedPos;
         }
 
         public void ServerSetMatchTimeLimit(int seconds)

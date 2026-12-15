@@ -35,6 +35,8 @@ namespace Perretes.VFX
         private Transform domeRoot;
         private Transform ringOuter;
         private Transform ringInner;
+        private LineRenderer[] glitchBolts;
+        private Vector3[] boltDirs;
         private Transform[] shards;
         private Vector3[] shardDirs;
         private Vector3[] shardRotSpeeds;
@@ -105,9 +107,10 @@ namespace Perretes.VFX
             CreateWireHoop(gizmoRoot, CreateUnlitMat(unlit, new Color(0.2f, 1f, 0.38f, 0.9f), true), 0.42f, 0.02f, new Vector3(90f, 0f, 0f));
             CreateWireHoop(gizmoRoot, CreateUnlitMat(unlit, new Color(0.2f, 0.58f, 1f, 0.9f), true), 0.42f, 0.02f, Vector3.zero);
 
-            // 3. Doble onda expansiva en el suelo (anillo exterior magenta + nucleo cian)
+            // 3. Doble onda expansiva en el suelo (anillo exterior magenta + nucleo cian) + 4 rayos glitch
             ringOuter = CreateGroundRing("GroundRing_Outer", ringOuterMat, -0.32f, 0.5f, 0.045f);
             ringInner = CreateGroundRing("GroundRing_Inner", ringInnerMat, -0.30f, 0.3f, 0.032f);
+            BuildGlitchLightningBolts(cyanWireMat, magentaWireMat);
 
             // 4. Fragmentos "Missing Texture" ajedrezados magenta/negro + cubos glitch verde neon
             int count = 20;
@@ -211,6 +214,28 @@ namespace Perretes.VFX
                 }
             }
 
+            // Rayos glitch crepitando hacia los lados
+            if (glitchBolts != null)
+            {
+                float boltLen = Mathf.Lerp(0.4f, maxRadius * 1.05f, easeOut);
+                float boltW = 0.065f * (1f - u * 0.85f);
+                for (int b = 0; b < glitchBolts.Length; b++)
+                {
+                    var lr = glitchBolts[b];
+                    if (lr == null) continue;
+                    lr.startWidth = boltW;
+                    lr.endWidth = boltW * 0.3f;
+                    Vector3 d = boltDirs[b];
+                    Vector3 perp = Vector3.Cross(d, Vector3.forward).normalized;
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float f = k / 5f;
+                        float zig = (k == 0 || k == 5) ? 0f : Mathf.Sin(elapsed * 70f + b * 2.1f + k * 2.7f) * 0.24f * (1f - u * 0.5f);
+                        lr.SetPosition(k, d * (boltLen * f) + perp * zig);
+                    }
+                }
+            }
+
             // Fragmentos ajedrezados y cubos glitch
             if (shards != null)
             {
@@ -263,6 +288,31 @@ namespace Perretes.VFX
             }
             ownedMaterials.Clear();
             if (checkerTexture != null) Destroy(checkerTexture);
+        }
+
+        private void BuildGlitchLightningBolts(Material cyanMat, Material magentaMat)
+        {
+            glitchBolts = new LineRenderer[4];
+            boltDirs = new Vector3[]
+            {
+                new Vector3(1f, 0.18f, 0f).normalized,
+                new Vector3(-1f, 0.18f, 0f).normalized,
+                new Vector3(0.75f, 0.65f, 0f).normalized,
+                new Vector3(-0.75f, 0.65f, 0f).normalized
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                var go = new GameObject($"GlitchBolt_{i}");
+                go.transform.SetParent(transform, false);
+                var lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.positionCount = 6;
+                lr.startWidth = 0.065f;
+                lr.endWidth = 0.02f;
+                lr.sharedMaterial = (i % 2 == 0) ? magentaMat : cyanMat;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                glitchBolts[i] = lr;
+            }
         }
 
         private Transform CreateGroundRing(string ringName, Material mat, float localY, float startRadius, float thickness)

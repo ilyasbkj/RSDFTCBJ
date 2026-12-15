@@ -18,7 +18,8 @@ namespace Perretes.Combat
         SelfInvisibility, // Invisibilidad temporal (ej. Nordin escondiendose tras su juguetito durante 5s)
         InstantSelfHeal, // Curacion al activar la habilidad, antes de su animacion
         LobbedBomb,
-        HealingFlag
+        HealingFlag,
+        LootChestHeal    // Abre un cofre delante de Nordin: la curacion y rareza dependen del combo en los ultimos 10s
     }
 
     [System.Serializable]

@@ -207,6 +207,7 @@ namespace Perretes.VFX
             else if (isProjectile)
             {
                 SpawnProjectileGeometricBurst(impactWorldPos, attackAccentColor, hitDir);
+                DogSignatureAbilityVfx.SpawnDafneDraftingBurst(impactWorldPos, new Color(0.08f, 0.82f, 0.36f, 1f), isImpact: true);
             }
 
             if (appliedStatus == DogStatusType.Sleep)

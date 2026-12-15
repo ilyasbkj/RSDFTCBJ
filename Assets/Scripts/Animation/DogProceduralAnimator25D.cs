@@ -135,6 +135,13 @@ namespace Perretes.AnimationSystem
         private float debugGlitchActiveDur = 0.28f;
         private float debugGlitchRecovery = 0.22f;
 
+        // Estado de animacion de NORDIN abriendo su cofre de curacion
+        private bool chestOpenActive;
+        private float chestOpenElapsed;
+        private float chestOpenStartup = 0.32f;
+        private float chestOpenActiveDur = 0.35f;
+        private float chestOpenRecovery = 0.28f;
+
         // Suavizado secundario (Follow-Through)
         private float smoothedEarFlapDeg;
         private float smoothedEarPitchDeg;
@@ -180,6 +187,19 @@ namespace Perretes.AnimationSystem
             debugGlitchStartup = Mathf.Max(0.06f, startup);
             debugGlitchActiveDur = Mathf.Max(0.10f, activeDuration);
             debugGlitchRecovery = Mathf.Max(0.06f, recovery);
+        }
+
+        /// <summary>
+        /// Anima a Nordin inclinándose hacia el cofre, moviendo la cola ilusionado y levantando la pata
+        /// delantera para abrir la tapa del cofre.
+        /// </summary>
+        public void TriggerNordinChestOpenAnimation(float startup = 0.32f, float activeDuration = 0.35f, float recovery = 0.28f)
+        {
+            chestOpenActive = true;
+            chestOpenElapsed = 0f;
+            chestOpenStartup = Mathf.Max(0.10f, startup);
+            chestOpenActiveDur = Mathf.Max(0.12f, activeDuration);
+            chestOpenRecovery = Mathf.Max(0.10f, recovery);
         }
 
         private Transform FindToyHideProp()
@@ -563,6 +583,67 @@ namespace Perretes.AnimationSystem
             {
                 ApplyDebugGlitchOverlay(dt);
             }
+
+            // 7. Animacion de Nordin abriendo su cofre de curacion
+            if (chestOpenActive)
+            {
+                ApplyNordinChestOpenOverlay(dt);
+            }
+        }
+
+        private void ApplyNordinChestOpenOverlay(float dt)
+        {
+            chestOpenElapsed += dt;
+            float total = chestOpenStartup + chestOpenActiveDur + chestOpenRecovery;
+            if (chestOpenElapsed >= total)
+            {
+                chestOpenActive = false;
+                return;
+            }
+
+            float blend;
+            float pawFlip = 0f;
+            if (chestOpenElapsed < chestOpenStartup)
+            {
+                float u = chestOpenElapsed / chestOpenStartup;
+                blend = Mathf.SmoothStep(0f, 1f, u);
+                pawFlip = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.45f) / 0.55f));
+            }
+            else if (chestOpenElapsed < chestOpenStartup + chestOpenActiveDur)
+            {
+                blend = 1f;
+                pawFlip = 1f;
+            }
+            else
+            {
+                float u = (chestOpenElapsed - chestOpenStartup - chestOpenActiveDur) / chestOpenRecovery;
+                blend = 1f - Mathf.SmoothStep(0f, 1f, u);
+                pawFlip = blend;
+            }
+
+            Vector3 rootRight = transform.right;
+            Vector3 rootUp = transform.up;
+
+            // Se agacha curioso hacia el cofre y levanta la cabeza feliz al ver el brillo
+            if (RigBinder.Pelvis != null)
+            {
+                RigBinder.Pelvis.position += Vector3.down * (0.05f * blend);
+                RotateWorldAxis(RigBinder.Pelvis, rootRight, 8f * blend);
+            }
+            if (RigBinder.Neck != null) RotateWorldAxis(RigBinder.Neck, rootRight, (16f - pawFlip * 26f) * blend);
+            if (RigBinder.Head != null) RotateWorldAxis(RigBinder.Head, rootRight, (12f - pawFlip * 22f) * blend);
+
+            // Pata delantera derecha sube para abrir la tapa del cofre!
+            if (RigBinder.FrontLegR.IsValid)
+            {
+                RotateWorldAxis(RigBinder.FrontLegR.UpperLeg, rootRight, -(42f + pawFlip * 48f) * blend);
+                RotateWorldAxis(RigBinder.FrontLegR.LowerLeg, rootRight, -(25f + pawFlip * 20f) * blend);
+            }
+
+            // Cola moviendose rapidisimo de emocion por el botin
+            float wag = Mathf.Sin(chestOpenElapsed * 28f) * 32f * blend;
+            if (RigBinder.Tail01 != null) RotateWorldAxis(RigBinder.Tail01, rootUp, wag);
+            if (RigBinder.Tail02 != null) RotateWorldAxis(RigBinder.Tail02, rootUp, wag * 0.7f);
         }
 
         private void ApplyDebugGlitchOverlay(float dt)

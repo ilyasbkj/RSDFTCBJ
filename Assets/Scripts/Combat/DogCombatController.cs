@@ -125,11 +125,57 @@ namespace Perretes.Combat
             pending.Enqueue(Time.time + ability.ChargeRechargeSeconds);
         }
 
+        private float GetEffectiveCooldown(DogAbilitySlot slot, DogAbilitySO ab)
+        {
+            if (ab == null) return 0f;
+            if (slot == DogAbilitySlot.BasicAttack && Profile != null && Profile.BasicAttackCooldownOverride > 0.001f)
+            {
+                return Profile.BasicAttackCooldownOverride;
+            }
+            return ab.Cooldown;
+        }
+
         public float GetCooldownNormalized(DogAbilitySlot slot)
         {
             DogAbilitySO ab = GetAbility(slot);
-            if (ab == null || ab.Cooldown <= 0.001f) return 0f;
-            return Mathf.Clamp01(cooldownTimers[(int)slot] / ab.Cooldown);
+            float cd = GetEffectiveCooldown(slot, ab);
+            if (ab == null || cd <= 0.001f) return 0f;
+            return Mathf.Clamp01(cooldownTimers[(int)slot] / cd);
+        }
+
+        private readonly List<float> recentHitTimestamps = new List<float>();
+        private float pendingChestHealAmount = 12f;
+
+        private void OnEnable()
+        {
+            DogHealthAndStatus.OnAnyFighterDamaged += HandleTrackMyComboHit;
+        }
+
+        private void HandleTrackMyComboHit(DogHealthAndStatus victim, GameObject attackerGo, float damage)
+        {
+            if (attackerGo == null || damage <= 0.1f || victim == HealthAndStatus) return;
+            if (attackerGo == gameObject || attackerGo.transform.IsChildOf(transform))
+            {
+                recentHitTimestamps.Add(Time.time);
+            }
+        }
+
+        public int GetRecentComboHits(float windowSeconds = 10f)
+        {
+            float cutoff = Time.time - windowSeconds;
+            for (int i = recentHitTimestamps.Count - 1; i >= 0; i--)
+            {
+                if (recentHitTimestamps[i] < cutoff) recentHitTimestamps.RemoveAt(i);
+            }
+            return recentHitTimestamps.Count;
+        }
+
+        public static void ResolveLootChestReward(int recentHits, out int tier, out float healAmount)
+        {
+            if (recentHits >= 6) { tier = 3; healAmount = 50f; }
+            else if (recentHits >= 4) { tier = 2; healAmount = 34f; }
+            else if (recentHits >= 2) { tier = 1; healAmount = 22f; }
+            else { tier = 0; healAmount = 12f; }
         }
 
         private void Awake()
@@ -150,10 +196,31 @@ namespace Perretes.Combat
 
             cachedAnimator = GetComponent<Animator>();
             if (cachedAnimator == null) cachedAnimator = GetComponentInChildren<Animator>(true);
+            if (cachedAnimator != null)
+            {
+                // En tiempo de ejecucion limpiar el AnimatorController de edicion (ej. Nordin_EditorAnim.controller)
+                // para que no bloquee la rotacion de transform.rotation ni el IK procedural!
+                // (En el prefab del Editor se conserva intacto para poder editar .anim en la ventana Animation.)
+                cachedAnimator.runtimeAnimatorController = null;
+                cachedAnimator.applyRootMotion = false;
+            }
+        }
+
+        public void ResetStateForRespawn()
+        {
+            CancelCurrentAbility();
+            for (int i = 0; i < cooldownTimers.Length; i++) cooldownTimers[i] = 0f;
+            if (Movement != null) Movement.IsMovementLocked = false;
+            if (ProceduralAnimator != null)
+            {
+                ProceduralAnimator.ClearClipBoneMask();
+                ProceduralAnimator.LocomotionWeight = 1f;
+            }
         }
 
         private void OnDisable()
         {
+            DogHealthAndStatus.OnAnyFighterDamaged -= HandleTrackMyComboHit;
             StopClipPlayable();
             CleanupSpawnedProp();
         }
@@ -170,6 +237,14 @@ namespace Perretes.Combat
 
             UpdateCooldowns(dt);
             UpdateLocomotionBlend(dt);
+
+            // Bloquear movimiento y ataques durante la cuenta regresiva inicial de 3 segundos (Normal y Cadenas)
+            if (Perretes.Networking.PerretesMatchManager.Instance != null &&
+                Perretes.Networking.PerretesMatchManager.Instance.IsPreMatchCountdownActive)
+            {
+                if (Movement != null) Movement.IsMovementLocked = true;
+                return;
+            }
 
             // Si esta incapacitado (Dormido / Aturdido / KO), cancelar ataque en curso y bloquear movimiento
             if (HealthAndStatus != null && HealthAndStatus.IsIncapacitated)
@@ -306,7 +381,7 @@ namespace Perretes.Combat
             hitTargetsThisCast.Clear();
             flagsHitThisCast.Clear();
 
-            cooldownTimers[(int)slot] = ability.Cooldown;
+            cooldownTimers[(int)slot] = GetEffectiveCooldown(slot, ability);
 
             if (Movement != null && ability.LockMovement)
             {
@@ -342,6 +417,27 @@ namespace Perretes.Combat
             }
 
             SpawnAbilityProp(ability);
+            if (ability.EffectType == DogAbilityEffectType.LootChestHeal && !IsOnlineClientWithoutAuthority())
+            {
+                // Aparecer el cofre 3D siempre al lanzar la habilidad (tanto con animacion procedural como con tu .anim manual!)
+                int hits10s = GetRecentComboHits(10f);
+                ResolveLootChestReward(hits10s, out int tier, out float healAmt);
+                pendingChestHealAmount = healAmt;
+
+                int chestFacing = Movement != null ? Movement.CurrentFacingSign : 1;
+                Vector3 chestPos = transform.position + new Vector3(chestFacing * 0.85f, 0f, 0f);
+
+                var netF = GetComponent<Perretes.Networking.DogNetworkFighter>();
+                if (netF != null && netF.IsServer && netF.IsSpawned)
+                {
+                    netF.ServerBroadcastLootChestVfx(chestPos, chestFacing, (byte)tier, healAmt);
+                }
+                else
+                {
+                    Perretes.VFX.DogLootChestHealVfx.SpawnOnEmbeddedOrWorld(transform, chestPos, chestFacing, tier, healAmt);
+                }
+            }
+
             if (ability.Clip != null)
             {
                 StartClipPlayable(ability);
@@ -363,6 +459,14 @@ namespace Perretes.Combat
                 );
                 var ownVfx = GetComponent<Perretes.VFX.DogSmashVisualAgent>();
                 if (ownVfx != null) ownVfx.TriggerHitFlash(new Color(1.0f, 0.08f, 0.90f, 1f), 0.35f);
+            }
+            else if (ability.EffectType == DogAbilityEffectType.LootChestHeal && ProceduralAnimator != null)
+            {
+                ProceduralAnimator.TriggerNordinChestOpenAnimation(
+                    ability.StartupDuration,
+                    ability.ActiveDuration,
+                    ability.RecoveryDuration
+                );
             }
             else if (ability.UseProceduralUniversalBite && ProceduralAnimator != null)
             {
@@ -442,6 +546,19 @@ namespace Perretes.Combat
                 return;
             }
 
+            if (currentAbility.EffectType == DogAbilityEffectType.LootChestHeal)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    if (!IsOnlineClientWithoutAuthority())
+                    {
+                        HealthAndStatus.Heal(pendingChestHealAmount > 0.1f ? pendingChestHealAmount : 12f);
+                    }
+                }
+                return;
+            }
+
             if (currentAbility.EffectType == DogAbilityEffectType.SelfHeal)
             {
                 if (!singleTriggerApplied)
@@ -453,10 +570,15 @@ namespace Perretes.Combat
                     }
                     SpawnVfxAtSocket(currentAbility.ImpactVfxPrefab, currentAbility.PropSocket);
 
-                    // Soltar bocanada comica de humo por la boca al fumar el porro/cigarro
+                    // Soltar bocanada comica de humo + anillos cartoon por la boca al fumar el porro/cigarro
                     var smokeCtrl = GetComponent<DogSmokeEffectController>();
                     if (smokeCtrl == null) smokeCtrl = gameObject.AddComponent<DogSmokeEffectController>();
                     smokeCtrl.TriggerSmokeExhale();
+
+                    int smokeFacing = Movement != null ? Movement.CurrentFacingSign : 1;
+                    Transform mouthSock = HealthAndStatus != null ? HealthAndStatus.GetSocketTransform(DogSocketSlot.Mouth) : transform;
+                    Vector3 mouthPos = mouthSock != null ? mouthSock.position : (transform.position + Vector3.up * 0.55f);
+                    Perretes.VFX.DogSignatureAbilityVfx.SpawnLolaSmokeRings(mouthPos, smokeFacing);
                 }
                 return;
             }
@@ -478,6 +600,9 @@ namespace Perretes.Combat
                 {
                     singleTriggerApplied = true;
                     FireProjectileVariant(currentAbility);
+                    int projFacing = Movement != null ? Movement.CurrentFacingSign : 1;
+                    Vector3 castPos = transform.position + new Vector3(projFacing * 0.55f, 0.42f, 0f);
+                    Perretes.VFX.DogSignatureAbilityVfx.SpawnDafneDraftingBurst(castPos, new Color(0.08f, 0.82f, 0.36f, 1f), isImpact: false);
                 }
                 return;
             }
@@ -493,6 +618,7 @@ namespace Perretes.Combat
                         HealthAndStatus.ApplyInvisibility(dur);
                     }
 
+                    Perretes.VFX.DogSignatureAbilityVfx.SpawnNordinStealthPoof(transform.position + Vector3.up * 0.45f, entering: true);
                     var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
                     if (feelDir != null)
                     {
@@ -500,6 +626,15 @@ namespace Perretes.Combat
                     }
                 }
                 return;
+            }
+
+            // VFX cliente/servidor para Leer Libro (Dormir) de Lola
+            if (currentAbility.EffectType == DogAbilityEffectType.AreaEffect &&
+                currentAbility.InflictedStatus == DogStatusType.Sleep &&
+                !singleTriggerApplied)
+            {
+                singleTriggerApplied = true;
+                Perretes.VFX.DogSignatureAbilityVfx.SpawnLolaBookWave(ComputeHitboxWorldCenter(currentAbility), currentAbility.HitboxRadius);
             }
 
             // VFX cliente/servidor para la habilidad Easter-Egg "Error 404: Glitch" de Modelo_PruebaRig
@@ -576,7 +711,8 @@ namespace Perretes.Combat
                         );
                     }
 
-                    target.TakeDamage(outgoingDamage, kb, gameObject);
+                    bool isBasicBite = currentSlot == DogAbilitySlot.BasicAttack && currentAbility.EffectType == DogAbilityEffectType.MeleeHit;
+                    target.TakeDamage(outgoingDamage, kb, gameObject, isBasicBite);
 
                     // En Online, enviar el knockback autoritativo al Owner del perro golpeado
                     var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
@@ -690,7 +826,8 @@ namespace Perretes.Combat
 
         private void StopClipPlayable()
         {
-            if (clipGraphValid && clipGraph.IsValid())
+            bool hadActiveClip = clipGraphValid && clipGraph.IsValid();
+            if (hadActiveClip)
             {
                 clipGraph.Destroy();
             }
@@ -703,6 +840,17 @@ namespace Perretes.Combat
             if (palmerita != null && palmerita.gameObject.activeSelf)
             {
                 palmerita.gameObject.SetActive(false);
+            }
+            Transform cofre = transform.Find("Cofre_Nordin");
+            if (cofre != null && cofre.gameObject.activeSelf)
+            {
+                cofre.gameObject.SetActive(false);
+            }
+            // Solo restaurar orientacion 2.5D si realmente habia un clip reproduciendose y el movimiento esta activo
+            // (evita pisar la rotacion 3/4 del Showroom en el Menu Principal cuando se destruye DogCombatController).
+            if (hadActiveClip && Movement != null && Movement.enabled)
+            {
+                Movement.SnapVisualFacingImmediate();
             }
         }
 

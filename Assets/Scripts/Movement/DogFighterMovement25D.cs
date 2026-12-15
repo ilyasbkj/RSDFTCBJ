@@ -672,6 +672,44 @@ namespace Perretes.Movement
             targetTransform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
         }
 
+        /// <summary>Alinea al instante la rotacion visual del perro con su FacingSign actual.</summary>
+        public void SnapVisualFacingImmediate()
+        {
+            FacingSign = FacingSign >= 0 ? 1 : -1;
+            currentYaw = GetTargetYawForFacing(FacingSign);
+            ApplyVisualRotationImmediate();
+        }
+
+        /// <summary>Restaura posicion, rotacion, velocidad y CharacterController limpiamente al revivir (Modo Cadenas).</summary>
+        public void ResetForRespawn(Vector3 spawnPos, int facingSign, bool enableController)
+        {
+            if (controller == null) controller = GetComponent<CharacterController>();
+            if (controller != null) controller.enabled = false;
+
+            transform.position = spawnPos;
+            FacingSign = facingSign >= 0 ? 1 : -1;
+            currentYaw = GetTargetYawForFacing(FacingSign);
+            transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
+            ApplyVisualRotationImmediate();
+
+            currentVelocity = Vector2.zero;
+            isGrounded = false;
+            wasGroundedLastFrame = false;
+            isDashing = false;
+            isCrouching = false;
+            isFastFalling = false;
+            airborneTime = 0f;
+            coyoteTimer = 0f;
+            jumpBufferTimer = 0f;
+            airJumpsRemaining = MaxAirJumps;
+            IsMovementLocked = false;
+
+            if (controller != null && enableController)
+            {
+                controller.enabled = true;
+            }
+        }
+
         private void ApplyVisualRotationImmediate()
         {
             Transform targetTransform = VisualRoot != null ? VisualRoot : transform;

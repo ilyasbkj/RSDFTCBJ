@@ -309,8 +309,15 @@ namespace Perretes.VFX
             // 0. Animacion de K.O. saliendo volando fuera de la arena (estilo Super Smash Bros.)
             if (isKOFlyingOut)
             {
-                UpdateSmashKOFlyOut(dt);
-                return;
+                if (health != null && !health.IsKO)
+                {
+                    RestoreAfterKOFlyOut();
+                }
+                else
+                {
+                    UpdateSmashKOFlyOut(dt);
+                    return;
+                }
             }
             if (koVisualsHidden)
             {
@@ -623,24 +630,34 @@ namespace Perretes.VFX
             }
         }
 
+        public void ForceRestoreAfterRespawn()
+        {
+            RestoreAfterKOFlyOut();
+        }
+
         private void RestoreAfterKOFlyOut()
         {
             isKOFlyingOut = false;
             isStarKOFlight = false;
             koVisualsHidden = false;
-            transform.localScale = preKOScale;
+            transform.localScale = preKOScale.sqrMagnitude > 0.01f ? preKOScale : Vector3.one;
             SetBodyRenderersEnabled(true);
-            if (cachedController != null) cachedController.enabled = true;
-            if (movement != null) movement.IsMovementLocked = false;
+            if (cachedController == null) cachedController = GetComponent<CharacterController>();
+            if (cachedController != null && (movement == null || !movement.IsRemoteNetworkProxy))
+                cachedController.enabled = true;
+            if (movement != null)
+            {
+                movement.IsMovementLocked = false;
+                movement.SnapVisualFacingImmediate();
+            }
             if (badgeRoot != null) badgeRoot.gameObject.SetActive(true);
         }
 
         private void SetBodyRenderersEnabled(bool visible)
         {
-            var allRends = GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < allRends.Length; i++)
+            for (int i = 0; i < bodyRenderers.Count; i++)
             {
-                if (allRends[i] != null) allRends[i].enabled = visible;
+                if (bodyRenderers[i] != null) bodyRenderers[i].enabled = visible;
             }
         }
 
@@ -1170,6 +1187,7 @@ namespace Perretes.VFX
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 }
 
+                DogSignatureAbilityVfx.SpawnNordinStealthPoof(transform.position + Vector3.up * 0.45f, entering: false);
                 var dir = SmashVisualFeelDirector.EnsureInstance();
                 if (dir != null)
                 {

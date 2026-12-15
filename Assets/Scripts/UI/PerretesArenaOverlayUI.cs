@@ -38,11 +38,17 @@ namespace Perretes.UI
         private GameObject spectatorBannerObj;
         private float spectatorPollTimer;
 
-        // Reloj de Combate + Banner de Muerte Subita (Primero a 3 golpes gana)
+        // Reloj de Combate + Banner de Muerte Subita + Modo Cadenas + Cuenta Regresiva 3s
         private GameObject matchTimerPanelObj;
         private UnityEngine.UI.Image matchTimerBgImg;
         private TextMeshProUGUI matchTimerTmp;
         private TextMeshProUGUI suddenDeathScoresTmp;
+
+        private GameObject countdownPanelObj;
+        private TextMeshProUGUI countdownNumberTmp;
+        private TextMeshProUGUI countdownSubTmp;
+        private float goBannerTimer;
+        private bool wasCountingDown;
 
         // Pantalla de Victoria + Eleccion/Votacion de Siguiente Mapa (Estilo Super Smash Bros.)
         private GameObject victoryPanelObj;
@@ -82,6 +88,8 @@ namespace Perretes.UI
 
             EnsureSpectatorAndVictoryPanels();
             EnsureMatchTimerHud();
+            EnsurePreMatchCountdownBanner();
+            EnsureChainVisualsInArena();
         }
 
         [ContextMenu("Construir/Reconstruir Canvas Editable")]
@@ -196,6 +204,7 @@ namespace Perretes.UI
             }
 
             UpdateMatchTimerHud();
+            UpdatePreMatchCountdownBanner();
 
             var kb = Keyboard.current;
             if (kb == null) return;
@@ -389,6 +398,57 @@ namespace Perretes.UI
                     suddenDeathScoresTmp.text = sb.Length > 0 ? sb.ToString() : "P1: 0/3   ·   P2: 0/3";
                 }
             }
+            else if (mm.ActiveRuleMode == PerretesMatchRuleMode.Cadenas)
+            {
+                rt.sizeDelta = new Vector2(360f, 82f);
+                float rem = Mathf.Max(0f, mm.MatchTimeRemaining);
+                int totalSec = Mathf.CeilToInt(rem);
+                int mins = totalSec / 60;
+                int secs = totalSec % 60;
+                bool urgent = rem <= 10.5f;
+
+                if (matchTimerBgImg != null)
+                {
+                    matchTimerBgImg.color = urgent
+                        ? Color.Lerp(new Color(0.50f, 0.06f, 0.12f, 0.92f), new Color(0.14f, 0.08f, 0.04f, 0.92f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 12f))
+                        : new Color(0.10f, 0.07f, 0.16f, 0.92f);
+                }
+                if (matchTimerTmp != null)
+                {
+                    matchTimerTmp.fontSize = 30f;
+                    matchTimerTmp.color = urgent ? new Color(1f, 0.32f, 0.32f, 1f) : ColGold;
+                    matchTimerTmp.text = rem <= 0.01f ? "CADENAS · ¡PRÓRROGA!" : $"CADENAS · {mins:00}:{secs:00}";
+                }
+                if (suddenDeathScoresTmp != null)
+                {
+                    if (!suddenDeathScoresTmp.gameObject.activeSelf) suddenDeathScoresTmp.gameObject.SetActive(true);
+                    if (mm.ChainDroppedOnGround)
+                    {
+                        suddenDeathScoresTmp.color = Color.Lerp(ColGold, Color.white, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 10f));
+                        suddenDeathScoresTmp.text = "¡CADENA EN EL SUELO! ¡PASA POR ENCIMA!";
+                    }
+                    else if (mm.ChainHolderSlot >= 1)
+                    {
+                        string holderName = $"P{mm.ChainHolderSlot}";
+                        var fighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+                        for (int i = 0; i < fighters.Length; i++)
+                        {
+                            if (fighters[i] != null && !fighters[i].IsTrainingDummy && fighters[i].PlayerSlotIndex == mm.ChainHolderSlot)
+                            {
+                                holderName = $"P{mm.ChainHolderSlot} {fighters[i].DisplayName}";
+                                break;
+                            }
+                        }
+                        suddenDeathScoresTmp.color = ColGold;
+                        suddenDeathScoresTmp.text = $"PORTADOR DE LA CADENA: {holderName}";
+                    }
+                    else
+                    {
+                        suddenDeathScoresTmp.color = Color.white;
+                        suddenDeathScoresTmp.text = "ASIGNANDO CADENA AL AZAR...";
+                    }
+                }
+            }
             else
             {
                 rt.sizeDelta = new Vector2(210f, 58f);
@@ -413,6 +473,124 @@ namespace Perretes.UI
                     matchTimerTmp.color = urgent ? new Color(1f, 0.32f, 0.32f, 1f) : ColGold;
                     matchTimerTmp.text = $"{mins:00}:{secs:00}";
                 }
+            }
+        }
+
+        private void EnsureChainVisualsInArena()
+        {
+            if (FindFirstObjectByType<Perretes.VFX.DogChainVisuals>() == null)
+            {
+                var go = new GameObject("DogChainVisuals_Runtime");
+                go.AddComponent<Perretes.VFX.DogChainVisuals>();
+            }
+        }
+
+        private void EnsurePreMatchCountdownBanner()
+        {
+            Transform existing = transform.Find("PreMatchCountdownBanner");
+            if (existing != null)
+            {
+                countdownPanelObj = existing.gameObject;
+                countdownNumberTmp = existing.Find("CountdownNumber")?.GetComponent<TextMeshProUGUI>();
+                countdownSubTmp = existing.Find("CountdownSub")?.GetComponent<TextMeshProUGUI>();
+                return;
+            }
+
+            countdownPanelObj = new GameObject("PreMatchCountdownBanner", typeof(RectTransform));
+            countdownPanelObj.transform.SetParent(transform, false);
+            var rt = countdownPanelObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, 40f);
+            rt.sizeDelta = new Vector2(780f, 220f);
+
+            countdownNumberTmp = PerretesCartoonUIArt.CreateTMP(
+                countdownPanelObj.transform, "CountdownNumber", "3",
+                118f, TextAlignmentOptions.Center, ColGold,
+                PerretesCartoonUIArt.DisplayFont, addComicOutline: true);
+            var nrt = countdownNumberTmp.rectTransform;
+            nrt.anchorMin = new Vector2(0f, 0.32f);
+            nrt.anchorMax = new Vector2(1f, 1f);
+            nrt.offsetMin = Vector2.zero;
+            nrt.offsetMax = Vector2.zero;
+
+            countdownSubTmp = PerretesCartoonUIArt.CreateTMP(
+                countdownPanelObj.transform, "CountdownSub", "¡PREPÁRATE!",
+                26f, TextAlignmentOptions.Center, Color.white,
+                PerretesCartoonUIArt.HeaderFont, addComicOutline: true);
+            var srt = countdownSubTmp.rectTransform;
+            srt.anchorMin = new Vector2(0f, 0f);
+            srt.anchorMax = new Vector2(1f, 0.35f);
+            srt.offsetMin = Vector2.zero;
+            srt.offsetMax = Vector2.zero;
+
+            countdownPanelObj.SetActive(false);
+        }
+
+        private void UpdatePreMatchCountdownBanner()
+        {
+            if (countdownPanelObj == null) return;
+            var mm = PerretesMatchManager.Instance;
+            if (mm == null || mm.CurrentMode == PerretesGameMode.Training || mm.CurrentMode == PerretesGameMode.None)
+            {
+                if (countdownPanelObj.activeSelf) countdownPanelObj.SetActive(false);
+                wasCountingDown = false;
+                goBannerTimer = 0f;
+                return;
+            }
+
+            float rem = mm.PreMatchCountdownRemaining;
+            if (rem > 0.01f)
+            {
+                wasCountingDown = true;
+                if (!countdownPanelObj.activeSelf) countdownPanelObj.SetActive(true);
+                int sec = Mathf.Clamp(Mathf.CeilToInt(rem), 1, 3);
+                float frac = rem - Mathf.Floor(rem);
+                float scale = 1.0f + Mathf.Pow(frac, 2f) * 0.35f;
+
+                if (countdownNumberTmp != null)
+                {
+                    countdownNumberTmp.text = sec.ToString();
+                    countdownNumberTmp.color = sec == 1 ? new Color(1f, 0.35f, 0.25f, 1f) : ColGold;
+                    countdownNumberTmp.rectTransform.localScale = Vector3.one * scale;
+                }
+                if (countdownSubTmp != null)
+                {
+                    countdownSubTmp.text = mm.ActiveRuleMode == PerretesMatchRuleMode.Cadenas
+                        ? "MODO CADENAS (1:00) · ¡ROBA LA CADENA CON MORDISCOS!"
+                        : "¡PREPÁRATE PARA EL COMBATE!";
+                }
+            }
+            else if (wasCountingDown)
+            {
+                wasCountingDown = false;
+                goBannerTimer = 0.85f;
+                if (!countdownPanelObj.activeSelf) countdownPanelObj.SetActive(true);
+                if (countdownNumberTmp != null)
+                {
+                    countdownNumberTmp.text = "¡A PELEAR!";
+                    countdownNumberTmp.color = new Color(0.24f, 1.0f, 0.56f, 1f);
+                    countdownNumberTmp.rectTransform.localScale = Vector3.one * 1.15f;
+                }
+                if (countdownSubTmp != null)
+                {
+                    countdownSubTmp.text = mm.ActiveRuleMode == PerretesMatchRuleMode.Cadenas
+                        ? "¡EL QUE TENGA LA CADENA AL ACABAR EL MINUTO GANA!"
+                        : "";
+                }
+            }
+            else if (goBannerTimer > 0f)
+            {
+                goBannerTimer -= Time.unscaledDeltaTime;
+                if (goBannerTimer <= 0f && countdownPanelObj.activeSelf)
+                {
+                    countdownPanelObj.SetActive(false);
+                }
+            }
+            else if (countdownPanelObj.activeSelf)
+            {
+                countdownPanelObj.SetActive(false);
             }
         }
 
@@ -489,7 +667,19 @@ namespace Perretes.UI
             showcase = null;
             canChooseVictoryDance = false;
             victoryTransition = null;
-            ShowVictoryPanel(winnerSlot, winnerName, isOnline);
+
+            // Al acabar la celebracion del ganador, volver directamente a la Lobby para elegir modo, tiempo y perro!
+            if (isOnline)
+            {
+                if (subscribedLobby != null && subscribedLobby.IsSpawned && subscribedLobby.IsServer)
+                {
+                    subscribedLobby.ServerReturnEveryoneToLobby();
+                }
+            }
+            else if (manager != null)
+            {
+                manager.ReturnToLocalLobbyAfterMatch();
+            }
         }
 
         private void ChooseVictoryDance(byte dance)

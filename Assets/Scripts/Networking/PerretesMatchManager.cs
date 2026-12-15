@@ -167,6 +167,7 @@ namespace Perretes.Networking
             if (Instance == this)
             {
                 DogHealthAndStatus.OnAnyFighterDamaged -= HandleAnyFighterDamagedForSuddenDeath;
+                DogHealthAndStatus.OnAnyFighterDamagedDetailed -= HandleAnyFighterDamagedDetailedForCadenas;
                 SceneManager.sceneLoaded -= HandleUnitySceneLoaded;
                 UnregisterNetworkCallbacks();
                 Instance = null;
@@ -174,10 +175,35 @@ namespace Perretes.Networking
         }
 
         // =====================================================================
-        // TIEMPO LIMITE DE COMBATE + MUERTE SUBITA (PRIMERO A 3 GOLPES GANA)
+        // MODO CADENAS (1 MIN) + CUENTA REGRESIVA 3s + TIEMPO LIMITE + MUERTE SUBITA
         // =====================================================================
         public const int SuddenDeathHitsToWin = 3;
-        public int ConfiguredMatchTimeLimitSeconds = 120; // 0 = Sin limite
+        public const float CadenasMatchDurationSeconds = 60f;
+        public const float CadenasRespawnDelaySeconds = 3.0f;
+        public const float PreMatchCountdownDuration = 3.0f;
+
+        public PerretesMatchRuleMode ConfiguredRuleMode = PerretesMatchRuleMode.Normal;
+        public int ConfiguredMatchTimeLimitSeconds = 120; // 0 = Sin limite (en modo Normal)
+        public bool OpenLocalCharacterSelectOnMenuLoad;
+
+        public void ClearSpawnedOnlineClientsForLobbyReturn()
+        {
+            spawnedOnlineClients.Clear();
+            ResetMatchVictoryState();
+        }
+
+        public void ReturnToLocalLobbyAfterMatch()
+        {
+            OpenLocalCharacterSelectOnMenuLoad = true;
+            ReturnToMainMenu();
+        }
+
+        private float localPreMatchCountdown;
+        private int localChainHolderSlot;
+        private bool localChainDroppedOnGround;
+        private Vector3 localDroppedChainPos;
+        private float nextChainStealAllowedTime;
+        private readonly Dictionary<DogHealthAndStatus, float> cadenasRespawnTimers = new Dictionary<DogHealthAndStatus, float>();
 
         private float localMatchTimeRemaining = 120f;
         private bool localSuddenDeathActive;
@@ -185,10 +211,97 @@ namespace Perretes.Networking
         private float clockNetSyncTimer;
         private bool suddenDeathHookRegistered;
 
+        public PerretesMatchRuleMode ActiveRuleMode
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return (PerretesMatchRuleMode)PerretesOnlineLobbyState.Instance.MatchRuleMode.Value;
+                }
+                return ConfiguredRuleMode;
+            }
+        }
+
+        public float PreMatchCountdownRemaining
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.Training || CurrentMode == PerretesGameMode.None) return 0f;
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.PreMatchCountdown.Value;
+                }
+                return localPreMatchCountdown;
+            }
+        }
+
+        public bool IsPreMatchCountdownActive => PreMatchCountdownRemaining > 0.01f;
+
+        public int ChainHolderSlot
+        {
+            get
+            {
+                if (ActiveRuleMode != PerretesMatchRuleMode.Cadenas) return 0;
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.ChainHolderSlot.Value;
+                }
+                return localChainHolderSlot;
+            }
+        }
+
+        public bool ChainDroppedOnGround
+        {
+            get
+            {
+                if (ActiveRuleMode != PerretesMatchRuleMode.Cadenas) return false;
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.ChainDroppedOnGround.Value;
+                }
+                return localChainDroppedOnGround;
+            }
+        }
+
+        public Vector3 DroppedChainWorldPos
+        {
+            get
+            {
+                if (CurrentMode == PerretesGameMode.OnlineClient &&
+                    PerretesOnlineLobbyState.Instance != null &&
+                    PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    return PerretesOnlineLobbyState.Instance.DroppedChainPos.Value;
+                }
+                return localDroppedChainPos;
+            }
+        }
+
+        public void SetConfiguredRuleMode(PerretesMatchRuleMode mode)
+        {
+            ConfiguredRuleMode = mode;
+            if (PerretesOnlineLobbyState.Instance != null &&
+                PerretesOnlineLobbyState.Instance.IsSpawned &&
+                PerretesOnlineLobbyState.Instance.IsServer)
+            {
+                PerretesOnlineLobbyState.Instance.ServerSetMatchRuleMode(mode);
+            }
+        }
+
         public int ActiveMatchTimeLimitSeconds
         {
             get
             {
+                if (ActiveRuleMode == PerretesMatchRuleMode.Cadenas) return Mathf.RoundToInt(CadenasMatchDurationSeconds);
                 if (CurrentMode == PerretesGameMode.OnlineClient &&
                     PerretesOnlineLobbyState.Instance != null &&
                     PerretesOnlineLobbyState.Instance.IsSpawned)
@@ -254,14 +367,23 @@ namespace Perretes.Networking
         {
             if (suddenDeathHookRegistered) return;
             DogHealthAndStatus.OnAnyFighterDamaged += HandleAnyFighterDamagedForSuddenDeath;
+            DogHealthAndStatus.OnAnyFighterDamagedDetailed += HandleAnyFighterDamagedDetailedForCadenas;
             suddenDeathHookRegistered = true;
         }
 
         private void Update()
         {
             EnsureSuddenDeathDamageHook();
+            MonitorPreMatchCountdown();
             MonitorMatchTimerAndSuddenDeath();
-            MonitorMatchVictoryCondition();
+            if (ActiveRuleMode == PerretesMatchRuleMode.Cadenas)
+            {
+                MonitorCadenasMode();
+            }
+            else
+            {
+                MonitorMatchVictoryCondition();
+            }
         }
 
         private void ResetMatchVictoryState()
@@ -269,8 +391,18 @@ namespace Perretes.Networking
             matchVictoryDeclared = false;
             victoryDelayTimer = 0f;
             matchVictoryPollTimer = 0f;
-            localMatchTimeRemaining = Mathf.Max(0, ConfiguredMatchTimeLimitSeconds);
+            localPreMatchCountdown = (CurrentMode == PerretesGameMode.LocalTwoPlayer || CurrentMode == PerretesGameMode.OnlineHost)
+                ? PreMatchCountdownDuration
+                : 0f;
+            localMatchTimeRemaining = ActiveRuleMode == PerretesMatchRuleMode.Cadenas
+                ? CadenasMatchDurationSeconds
+                : Mathf.Max(0, ConfiguredMatchTimeLimitSeconds);
             localSuddenDeathActive = false;
+            localChainHolderSlot = 0;
+            localChainDroppedOnGround = false;
+            localDroppedChainPos = Vector3.zero;
+            nextChainStealAllowedTime = 0f;
+            cadenasRespawnTimers.Clear();
             for (int i = 0; i < localSuddenDeathHits.Length; i++) localSuddenDeathHits[i] = 0;
             clockNetSyncTimer = 0f;
             PushMatchClockToNetwork();
@@ -282,6 +414,7 @@ namespace Perretes.Networking
             var lobby = PerretesOnlineLobbyState.Instance;
             if (lobby != null && lobby.IsSpawned && lobby.IsServer)
             {
+                lobby.ServerSetMatchRuleMode(ConfiguredRuleMode);
                 lobby.ServerUpdateMatchClock(
                     localMatchTimeRemaining,
                     localSuddenDeathActive,
@@ -290,13 +423,18 @@ namespace Perretes.Networking
                     localSuddenDeathHits[3],
                     localSuddenDeathHits[4]
                 );
+                lobby.ServerUpdateCountdownAndChain(
+                    localPreMatchCountdown,
+                    localChainHolderSlot,
+                    localChainDroppedOnGround,
+                    localDroppedChainPos
+                );
             }
         }
 
-        private void MonitorMatchTimerAndSuddenDeath()
+        private void MonitorPreMatchCountdown()
         {
-            if (matchVictoryDeclared) return;
-            if (ConfiguredMatchTimeLimitSeconds <= 0) return;
+            if (localPreMatchCountdown <= 0f) return;
             if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
 
             Scene active = SceneManager.GetActiveScene();
@@ -305,7 +443,71 @@ namespace Perretes.Networking
             var nm = NetworkManager.Singleton;
             if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
 
-            if (!localSuddenDeathActive)
+            localPreMatchCountdown = Mathf.Max(0f, localPreMatchCountdown - Time.deltaTime);
+            if (localPreMatchCountdown <= 0f)
+            {
+                if (ActiveRuleMode == PerretesMatchRuleMode.Cadenas && localChainHolderSlot == 0 && !localChainDroppedOnGround)
+                {
+                    AssignRandomInitialChainHolder();
+                }
+                PushMatchClockToNetwork();
+            }
+            else
+            {
+                clockNetSyncTimer -= Time.unscaledDeltaTime;
+                if (clockNetSyncTimer <= 0f)
+                {
+                    clockNetSyncTimer = 0.10f;
+                    PushMatchClockToNetwork();
+                }
+            }
+        }
+
+        private void AssignRandomInitialChainHolder()
+        {
+            var all = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            var aliveSlots = new List<int>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && !all[i].IsTrainingDummy && !all[i].IsKO)
+                {
+                    aliveSlots.Add(Mathf.Clamp(all[i].PlayerSlotIndex, 1, 4));
+                }
+            }
+            if (aliveSlots.Count > 0)
+            {
+                localChainHolderSlot = aliveSlots[UnityEngine.Random.Range(0, aliveSlots.Count)];
+                localChainDroppedOnGround = false;
+                PushMatchClockToNetwork();
+            }
+        }
+
+        private void MonitorMatchTimerAndSuddenDeath()
+        {
+            if (matchVictoryDeclared) return;
+            if (localPreMatchCountdown > 0.01f) return; // Esperar a que termine la cuenta regresiva de 3s!
+            if (ActiveMatchTimeLimitSeconds <= 0) return;
+            if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
+
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || IsMainMenuScene(active.name)) return;
+
+            var nm = NetworkManager.Singleton;
+            if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
+
+            if (ActiveRuleMode == PerretesMatchRuleMode.Cadenas)
+            {
+                if (localMatchTimeRemaining > 0f)
+                {
+                    localMatchTimeRemaining = Mathf.Max(0f, localMatchTimeRemaining - Time.deltaTime);
+                }
+                if (localMatchTimeRemaining <= 0f && localChainHolderSlot >= 1 && !localChainDroppedOnGround)
+                {
+                    DeclareCadenasWinnerBySlot(localChainHolderSlot);
+                    return;
+                }
+            }
+            else if (!localSuddenDeathActive)
             {
                 localMatchTimeRemaining = Mathf.Max(0f, localMatchTimeRemaining - Time.deltaTime);
                 if (localMatchTimeRemaining <= 0f)
@@ -322,6 +524,202 @@ namespace Perretes.Networking
                 clockNetSyncTimer = 0.15f;
                 PushMatchClockToNetwork();
             }
+        }
+
+        private void MonitorCadenasMode()
+        {
+            if (matchVictoryDeclared || localPreMatchCountdown > 0.01f) return;
+            if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
+
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || IsMainMenuScene(active.name)) return;
+
+            var nm = NetworkManager.Singleton;
+            if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
+
+            // Si aun no se asigno cadena (ej. perros spawnearon un frame tarde), asignarla al azar
+            if (localChainHolderSlot == 0 && !localChainDroppedOnGround)
+            {
+                AssignRandomInitialChainHolder();
+            }
+
+            var all = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            float dt = Time.deltaTime;
+            float planeZ = StageBounds != null ? StageBounds.FightPlaneZ : 0f;
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                DogHealthAndStatus f = all[i];
+                if (f == null || f.IsTrainingDummy) continue;
+                int slot = Mathf.Clamp(f.PlayerSlotIndex, 1, 4);
+
+                if (f.IsKO)
+                {
+                    // Si muere el portador de la cadena y nadie se la robo con mordisco (ej. proyectil/bomba),
+                    // la cadena cae al suelo hasta que alguien pase por encima!
+                    if (slot == localChainHolderSlot)
+                    {
+                        localChainHolderSlot = 0;
+                        localChainDroppedOnGround = true;
+                        localDroppedChainPos = SnapChainToArenaFloor(f.transform.position, planeZ);
+                        PushMatchClockToNetwork();
+                    }
+
+                    if (!cadenasRespawnTimers.TryGetValue(f, out float rem))
+                    {
+                        cadenasRespawnTimers[f] = CadenasRespawnDelaySeconds;
+                    }
+                    else
+                    {
+                        rem -= dt;
+                        if (rem <= 0f)
+                        {
+                            cadenasRespawnTimers.Remove(f);
+                            RespawnFighterInCadenas(f, slot, planeZ);
+                        }
+                        else
+                        {
+                            cadenasRespawnTimers[f] = rem;
+                        }
+                    }
+                }
+                else
+                {
+                    cadenasRespawnTimers.Remove(f);
+
+                    // Comprobar si este perro vivo pasa por encima de la cadena caida en el suelo
+                    if (localChainDroppedOnGround)
+                    {
+                        Vector2 d = new Vector2(f.transform.position.x - localDroppedChainPos.x,
+                                                (f.transform.position.y + 0.35f) - localDroppedChainPos.y);
+                        if (d.magnitude <= 1.25f)
+                        {
+                            localChainDroppedOnGround = false;
+                            localChainHolderSlot = slot;
+                            nextChainStealAllowedTime = Time.time + 0.45f;
+                            PushMatchClockToNetwork();
+                            if (localMatchTimeRemaining <= 0f)
+                            {
+                                DeclareCadenasWinnerBySlot(slot);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void HandleAnyFighterDamagedDetailedForCadenas(DogHealthAndStatus victim, GameObject attackerGo, float damageAmount, bool isBasicBite)
+        {
+            if (ActiveRuleMode != PerretesMatchRuleMode.Cadenas || matchVictoryDeclared || localPreMatchCountdown > 0.01f) return;
+            if (CurrentMode != PerretesGameMode.LocalTwoPlayer && CurrentMode != PerretesGameMode.OnlineHost) return;
+
+            var nm = NetworkManager.Singleton;
+            if (CurrentMode == PerretesGameMode.OnlineHost && (nm == null || !nm.IsServer)) return;
+
+            if (!isBasicBite || victim == null || victim.IsTrainingDummy || attackerGo == null) return;
+            var attackerHp = attackerGo.GetComponentInParent<DogHealthAndStatus>();
+            if (attackerHp == null || attackerHp == victim || attackerHp.IsKO || attackerHp.IsTrainingDummy) return;
+
+            int victimSlot = Mathf.Clamp(victim.PlayerSlotIndex, 1, 4);
+            int attackerSlot = Mathf.Clamp(attackerHp.PlayerSlotIndex, 1, 4);
+
+            // Mordisco normal quita la cadena al portador (ademas de hacer dano normal!)
+            if (victimSlot == localChainHolderSlot && Time.time >= nextChainStealAllowedTime)
+            {
+                localChainHolderSlot = attackerSlot;
+                localChainDroppedOnGround = false;
+                nextChainStealAllowedTime = Time.time + 0.40f;
+                PushMatchClockToNetwork();
+            }
+        }
+
+        private Vector3 SnapChainToArenaFloor(Vector3 rawPos, float planeZ)
+        {
+            Vector3 origin = new Vector3(rawPos.x, Mathf.Max(rawPos.y + 1.5f, 3.0f), planeZ);
+            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            float floorY = 0.15f;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].transform.GetComponentInParent<DogHealthAndStatus>() != null) continue;
+                if (hits[i].distance < bestDist)
+                {
+                    bestDist = hits[i].distance;
+                    floorY = hits[i].point.y + 0.18f;
+                }
+            }
+            float clampedX = StageBounds != null ? StageBounds.ClampFighterX(rawPos.x, 0.5f) : rawPos.x;
+            return new Vector3(clampedX, floorY, planeZ);
+        }
+
+        private void RespawnFighterInCadenas(DogHealthAndStatus fighter, int slot, float planeZ)
+        {
+            float spawnX = SpawnPositionsX[Mathf.Clamp(slot - 1, 0, SpawnPositionsX.Length - 1)];
+            int facing = (slot % 2 == 1) ? 1 : -1;
+            Vector3 spawnPos = new Vector3(spawnX, 1.2f, planeZ);
+
+            var netFighter = fighter.GetComponent<DogNetworkFighter>();
+            if (CurrentMode == PerretesGameMode.OnlineHost && netFighter != null && netFighter.IsSpawned)
+            {
+                netFighter.ServerRespawnFighter(spawnPos, facing);
+                return;
+            }
+
+            fighter.ResetFullHealth();
+            var vfx = fighter.GetComponent<Perretes.VFX.DogSmashVisualAgent>();
+            if (vfx != null) vfx.ForceRestoreAfterRespawn();
+            var combatCtrl = fighter.GetComponent<DogCombatController>();
+            if (combatCtrl != null) combatCtrl.ResetStateForRespawn();
+            var mov = fighter.GetComponent<DogFighterMovement25D>();
+            if (mov != null)
+            {
+                mov.ResetForRespawn(spawnPos, facing, enableController: true);
+            }
+            else
+            {
+                var cc = fighter.GetComponent<CharacterController>();
+                if (cc != null) cc.enabled = false;
+                fighter.transform.position = spawnPos;
+                if (cc != null) cc.enabled = true;
+            }
+
+            var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+            if (feelDir != null) feelDir.SpawnImpactSmokeBurst(spawnPos + Vector3.up * 0.4f, Vector2.up, 6, 0.9f);
+        }
+
+        private void DeclareCadenasWinnerBySlot(int winnerSlot)
+        {
+            if (matchVictoryDeclared) return;
+            matchVictoryDeclared = true;
+
+            DogHealthAndStatus winnerHp = null;
+            var all = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && !all[i].IsTrainingDummy && all[i].PlayerSlotIndex == winnerSlot)
+                {
+                    winnerHp = all[i];
+                    break;
+                }
+            }
+
+            string winnerName = winnerHp != null ? winnerHp.DisplayName : $"P{winnerSlot}";
+            DogCharacterId winnerChar = winnerHp != null ? ResolveWinnerCharacter(winnerHp) : DogCharacterId.Lola;
+
+            if (CurrentMode == PerretesGameMode.OnlineHost)
+            {
+                if (PerretesOnlineLobbyState.Instance == null || !PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    SpawnOnlineLobbyStateObject();
+                }
+                if (PerretesOnlineLobbyState.Instance != null && PerretesOnlineLobbyState.Instance.IsSpawned)
+                {
+                    PerretesOnlineLobbyState.Instance.ServerAnnounceMatchVictory(winnerSlot, winnerName, winnerChar);
+                }
+            }
+
+            OnMatchVictory?.Invoke(winnerSlot, winnerName, winnerChar);
         }
 
         private void HandleAnyFighterDamagedForSuddenDeath(DogHealthAndStatus victim, GameObject attackerGo, float damageAmount)
@@ -685,7 +1083,7 @@ namespace Perretes.Networking
                 mov.IsRemoteNetworkProxy = false;
                 mov.InputScheme = scheme;
                 mov.FacingSign = facingSign;
-                go.transform.rotation = Quaternion.Euler(0f, (facingSign >= 0 ? 90f : -90f) + mov.ModelYawOffsetDegrees, 0f);
+                mov.SnapVisualFacingImmediate();
             }
 
             var hp = go.GetComponent<DogHealthAndStatus>();
@@ -1221,7 +1619,7 @@ namespace Perretes.Networking
             {
                 mov.StageBounds = StageBounds;
                 mov.FacingSign = facing;
-                go.transform.rotation = Quaternion.Euler(0f, (facing >= 0 ? 90f : -90f) + mov.ModelYawOffsetDegrees, 0f);
+                mov.SnapVisualFacingImmediate();
             }
 
             var hp = go.GetComponent<DogHealthAndStatus>();

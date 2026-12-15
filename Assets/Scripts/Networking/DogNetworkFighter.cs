@@ -354,5 +354,54 @@ namespace Perretes.Networking
                 movement.ApplyExternalImpulse(knockbackWorld / resist);
             }
         }
+
+        /// <summary>
+        /// Respawn autoritativo desde el Servidor (usado en Modo Cadenas 3s despues de morir).
+        /// </summary>
+        public void ServerRespawnFighter(Vector3 spawnPos, int facingSign)
+        {
+            if (!IsServer || !IsSpawned) return;
+            if (health != null) health.ResetFullHealth();
+            netHealth.Value = health != null ? health.MaxHealth : 100f;
+            netIsKO.Value = false;
+            RespawnFighterClientRpc(spawnPos, (sbyte)(facingSign >= 0 ? 1 : -1));
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void RespawnFighterClientRpc(Vector3 spawnPos, sbyte facingSign)
+        {
+            if (health != null && health.IsKO)
+            {
+                health.ResetFullHealth();
+            }
+            var vfx = GetComponent<Perretes.VFX.DogSmashVisualAgent>();
+            if (vfx != null) vfx.ForceRestoreAfterRespawn();
+            if (combat != null) combat.ResetStateForRespawn();
+
+            bool shouldEnableCc = IsOwner || !IsSpawned;
+            if (movement != null)
+            {
+                movement.ResetForRespawn(spawnPos, facingSign >= 0 ? 1 : -1, enableController: shouldEnableCc);
+            }
+            else
+            {
+                transform.position = spawnPos;
+            }
+
+            var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+            if (feelDir != null) feelDir.SpawnImpactSmokeBurst(spawnPos + Vector3.up * 0.4f, Vector2.up, 6, 0.9f);
+        }
+
+        public void ServerBroadcastLootChestVfx(Vector3 chestWorldPos, int facingSign, byte tier, float healAmount)
+        {
+            if (!IsServer || !IsSpawned) return;
+            SpawnLootChestClientRpc(chestWorldPos, (sbyte)(facingSign >= 0 ? 1 : -1), tier, healAmount);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void SpawnLootChestClientRpc(Vector3 chestWorldPos, sbyte facingSign, byte tier, float healAmount)
+        {
+            Perretes.VFX.DogLootChestHealVfx.SpawnOnEmbeddedOrWorld(transform, chestWorldPos, facingSign, tier, healAmount);
+        }
     }
 }

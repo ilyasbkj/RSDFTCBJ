@@ -131,7 +131,13 @@ namespace Perretes.UI
         private TMP_InputField ipInputField;
         private TMP_InputField portInputField;
         private TextMeshProUGUI lanIpHintText;
+        private Button hostRuleModeBtn;
+        private Button hostTimeLimitBtn;
         private TextMeshProUGUI hostTimeLimitBtnText;
+        private TextMeshProUGUI hostRuleModeBtnText;
+        private GameObject localMatchRulesBar;
+        private TextMeshProUGUI localRuleModeBtnText;
+        private TextMeshProUGUI localTimeLimitBtnText;
         private static readonly int[] MatchTimeOptionsSeconds = { 60, 90, 120, 180, 0 };
         private int selectedMatchTimeIndex = 2; // 120s (2:00) por defecto
 
@@ -368,18 +374,11 @@ namespace Perretes.UI
                     onlineConnectPanel = onlineTr.gameObject;
                     lanIpHintText = onlineTr.Find("LanHint")?.GetComponent<TextMeshProUGUI>();
                     BindButton(onlineTr, "HostBox/BtnStartHost", OnOnlineHostClicked);
-                    Button btnTime = BindButton(onlineTr, "HostBox/BtnCycleMatchTime", OnCycleMatchTimeLimitClicked);
-                    if (btnTime == null)
-                    {
-                        Transform hostBoxTr = onlineTr.Find("HostBox");
-                        if (hostBoxTr != null)
-                        {
-                            btnTime = CreateComicActionButton(hostBoxTr, "BtnCycleMatchTime", "TIEMPO LÍMITE: 2:00  (CLIC)", 15f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
-                            PlaceAnchored(btnTime.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(382f, 34f));
-                        }
-                    }
-                    if (btnTime != null) hostTimeLimitBtnText = btnTime.GetComponentInChildren<TextMeshProUGUI>();
-                    RefreshHostTimeLimitLabel();
+                    // Limpiar botones antiguos de tiempo/modo en HostBox si existian (ahora viven DENTRO de la Lobby!)
+                    Transform oldTime = onlineTr.Find("HostBox/BtnCycleMatchTime");
+                    if (oldTime != null) oldTime.gameObject.SetActive(false);
+                    Transform oldRule = onlineTr.Find("HostBox/BtnToggleRuleMode");
+                    if (oldRule != null) oldRule.gameObject.SetActive(false);
                     ipInputField = onlineTr.Find("JoinBox/InputIP")?.GetComponent<TMP_InputField>();
                     portInputField = onlineTr.Find("JoinBox/InputPort")?.GetComponent<TMP_InputField>();
                     BindButton(onlineTr, "JoinBox/BtnJoinClient", OnOnlineJoinClicked);
@@ -390,6 +389,7 @@ namespace Perretes.UI
                 Transform dock = cssTr.Find("BottomRosterDock");
                 if (dock != null)
                 {
+                    EnsureLocalMatchRulesBar(dock);
                     Transform curBar = dock.Find("CursorSlotBar");
                     if (curBar != null)
                     {
@@ -713,7 +713,22 @@ namespace Perretes.UI
                 lanIpHintText.text = $"TU IP LAN: {PerretesMatchManager.GetLocalLanIPv4()}  ·  PUERTO UDP 7777";
             }
 
-            SwitchScreen(MenuScreenState.Home, immediateCamera: true);
+            var nm = NetworkManager.Singleton;
+            if (nm != null && nm.IsListening)
+            {
+                // Volvemos desde una partida Online manteniendo la Lobby conectada!
+                EnsureLobbyStateSubscription();
+                OpenCharacterSelect(LobbyFlowType.Online);
+            }
+            else if (mm != null && mm.OpenLocalCharacterSelectOnMenuLoad)
+            {
+                mm.OpenLocalCharacterSelectOnMenuLoad = false;
+                OpenCharacterSelect(LobbyFlowType.Local2P);
+            }
+            else
+            {
+                SwitchScreen(MenuScreenState.Home, immediateCamera: true);
+            }
         }
 
         private void OnDestroy()
@@ -767,6 +782,7 @@ namespace Perretes.UI
             if (currentScreen == MenuScreenState.CharacterSelect)
             {
                 RefreshOnlineLobbyWidgets();
+                RefreshHostTimeLimitLabel();
             }
         }
 
@@ -1378,23 +1394,18 @@ namespace Perretes.UI
 
             // HOST
             GameObject hostBox = CreateComicCard(onlineConnectPanel.transform, "HostBox", ColCardWarm, addHalftone: false, addDropShadow: false);
-            PlaceAnchored(hostBox.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(422f, 166f));
+            PlaceAnchored(hostBox.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0f, -176f), new Vector2(422f, 130f));
 
-            var hDesc = PerretesCartoonUIArt.CreateTMP(hostBox.transform, "HDesc", "CREAR SALA ONLINE MUNDIAL (UNITY RELAY)\nElige tiempo límite y genera un Código de Sala", 13.5f, TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.BodyFont);
+            var hDesc = PerretesCartoonUIArt.CreateTMP(hostBox.transform, "HDesc", "CREAR SALA ONLINE MUNDIAL (UNITY RELAY)\nGenera un Código de Sala para hasta 4 perros", 14.5f, TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.BodyFont);
             hDesc.textWrappingMode = TextWrappingModes.Normal;
-            PlaceAnchored(hDesc.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -26f), new Vector2(395f, 38f));
-
-            Button btnTimeLimit = CreateComicActionButton(hostBox.transform, "BtnCycleMatchTime", "TIEMPO LÍMITE: 2:00  (CLIC)", 16f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
-            PlaceAnchored(btnTimeLimit.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(382f, 36f));
-            hostTimeLimitBtnText = btnTimeLimit.GetComponentInChildren<TextMeshProUGUI>();
-            RefreshHostTimeLimitLabel();
+            PlaceAnchored(hDesc.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(395f, 44f));
 
             Button btnHost = CreateComicActionButton(hostBox.transform, "BtnStartHost", "CREAR SALA RELAY >>", 22f, ColFaberGreen, ColInk, 0f, 0f, OnOnlineHostClicked);
-            PlaceAnchored(btnHost.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(382f, 48f));
+            PlaceAnchored(btnHost.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(382f, 52f));
 
             // CLIENTE
             GameObject joinBox = CreateComicCard(onlineConnectPanel.transform, "JoinBox", ColCardWarm, addHalftone: false, addDropShadow: false);
-            PlaceAnchored(joinBox.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(422f, 204f));
+            PlaceAnchored(joinBox.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 128f), new Vector2(422f, 218f));
 
             var jTitle = PerretesCartoonUIArt.CreateTMP(joinBox.transform, "JTitle", "UNIRSE CON CÓDIGO DE SALA (O IP)", 19f, TextAlignmentOptions.Center, ColSunsetGold, PerretesCartoonUIArt.DisplayFont, addComicOutline: true);
             PlaceAnchored(jTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -24f), new Vector2(395f, 26f));
@@ -1412,6 +1423,19 @@ namespace Perretes.UI
             PlaceAnchored(btnJoin.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(382f, 52f));
         }
 
+        private void OnToggleRuleModeClicked()
+        {
+            var mm = PerretesMatchManager.Instance ?? MatchManager;
+            if (mm != null)
+            {
+                PerretesMatchRuleMode next = mm.ConfiguredRuleMode == PerretesMatchRuleMode.Normal
+                    ? PerretesMatchRuleMode.Cadenas
+                    : PerretesMatchRuleMode.Normal;
+                mm.SetConfiguredRuleMode(next);
+            }
+            RefreshHostTimeLimitLabel();
+        }
+
         private void OnCycleMatchTimeLimitClicked()
         {
             selectedMatchTimeIndex = (selectedMatchTimeIndex + 1) % MatchTimeOptionsSeconds.Length;
@@ -1427,12 +1451,85 @@ namespace Perretes.UI
         private void RefreshHostTimeLimitLabel()
         {
             var mm = PerretesMatchManager.Instance ?? MatchManager;
-            int sec = mm != null ? mm.ConfiguredMatchTimeLimitSeconds : MatchTimeOptionsSeconds[selectedMatchTimeIndex];
-            if (hostTimeLimitBtnText != null)
+            var lobby = PerretesOnlineLobbyState.Instance;
+            bool inOnline = lobby != null && lobby.IsSpawned;
+            bool isHost = !inOnline || lobby.IsServer;
+
+            PerretesMatchRuleMode mode = inOnline
+                ? (PerretesMatchRuleMode)lobby.MatchRuleMode.Value
+                : (mm != null ? mm.ConfiguredRuleMode : PerretesMatchRuleMode.Normal);
+
+            int sec = inOnline
+                ? lobby.MatchTimeLimitSeconds.Value
+                : (mm != null ? mm.ConfiguredMatchTimeLimitSeconds : MatchTimeOptionsSeconds[selectedMatchTimeIndex]);
+
+            string modeTxt = mode == PerretesMatchRuleMode.Cadenas ? "MODO: CADENAS" : "MODO: NORMAL";
+            string timeTxt = mode == PerretesMatchRuleMode.Cadenas
+                ? "CADENAS: 1:00"
+                : $"TIEMPO: {(sec <= 0 ? "SIN LÍMITE" : $"{sec / 60}:{sec % 60:00}")}";
+
+            if (hostRuleModeBtn != null) hostRuleModeBtn.interactable = isHost;
+            if (hostTimeLimitBtn != null) hostTimeLimitBtn.interactable = isHost && mode != PerretesMatchRuleMode.Cadenas;
+            if (hostRuleModeBtnText != null) hostRuleModeBtnText.text = modeTxt;
+            if (hostTimeLimitBtnText != null) hostTimeLimitBtnText.text = timeTxt;
+            if (localRuleModeBtnText != null) localRuleModeBtnText.text = modeTxt;
+            if (localTimeLimitBtnText != null) localTimeLimitBtnText.text = timeTxt;
+        }
+
+        private void EnsureOnlineLobbyRuleButtons(Transform lobbyTr)
+        {
+            if (lobbyTr == null) return;
+            // Ajustar ArenaVoteBox ligeramente arriba para dejar hueco limpio a los botones de Modo y Tiempo
+            Transform voteTr = lobbyTr.Find("ArenaVoteBox");
+            if (voteTr != null)
             {
-                string fmt = sec <= 0 ? "SIN LÍMITE" : $"{sec / 60}:{sec % 60:00}";
-                hostTimeLimitBtnText.text = $"TIEMPO LÍMITE: {fmt}  (CLIC)";
+                PlaceAnchored(voteTr.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 168f), new Vector2(426f, 114f));
             }
+            hostRuleModeBtn = BindButton(lobbyTr, "BtnLobbyRuleMode", OnToggleRuleModeClicked);
+            if (hostRuleModeBtn == null)
+            {
+                hostRuleModeBtn = CreateComicActionButton(lobbyTr, "BtnLobbyRuleMode", "MODO: NORMAL", 14f, ColP1Cyan, ColInk, 0f, 0f, OnToggleRuleModeClicked);
+                PlaceAnchored(hostRuleModeBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(-108f, 88f), new Vector2(206f, 32f));
+            }
+            hostRuleModeBtnText = hostRuleModeBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+
+            hostTimeLimitBtn = BindButton(lobbyTr, "BtnLobbyTimeLimit", OnCycleMatchTimeLimitClicked);
+            if (hostTimeLimitBtn == null)
+            {
+                hostTimeLimitBtn = CreateComicActionButton(lobbyTr, "BtnLobbyTimeLimit", "TIEMPO: 2:00", 14f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
+                PlaceAnchored(hostTimeLimitBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(108f, 88f), new Vector2(206f, 32f));
+            }
+            hostTimeLimitBtnText = hostTimeLimitBtn.GetComponentInChildren<TextMeshProUGUI>(true);
+            RefreshHostTimeLimitLabel();
+        }
+
+        private void EnsureLocalMatchRulesBar(Transform dock)
+        {
+            if (dock == null) return;
+            Transform existing = dock.Find("LocalMatchRulesBar");
+            if (existing != null)
+            {
+                localMatchRulesBar = existing.gameObject;
+                Button bR = BindButton(existing, "BtnLocalRuleMode", OnToggleRuleModeClicked);
+                Button bT = BindButton(existing, "BtnLocalTimeLimit", OnCycleMatchTimeLimitClicked);
+                if (bR != null) localRuleModeBtnText = bR.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (bT != null) localTimeLimitBtnText = bT.GetComponentInChildren<TextMeshProUGUI>(true);
+                RefreshHostTimeLimitLabel();
+                return;
+            }
+
+            localMatchRulesBar = new GameObject("LocalMatchRulesBar", typeof(RectTransform));
+            localMatchRulesBar.transform.SetParent(dock, false);
+            PlaceAnchored(localMatchRulesBar.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(115f, -26f), new Vector2(430f, 36f));
+
+            Button btnLR = CreateComicActionButton(localMatchRulesBar.transform, "BtnLocalRuleMode", "MODO: NORMAL", 15f, ColP1Cyan, ColInk, 0f, 0f, OnToggleRuleModeClicked);
+            PlaceAnchored(btnLR.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(-108f, 0f), new Vector2(204f, 34f));
+            localRuleModeBtnText = btnLR.GetComponentInChildren<TextMeshProUGUI>(true);
+
+            Button btnLT = CreateComicActionButton(localMatchRulesBar.transform, "BtnLocalTimeLimit", "TIEMPO: 2:00", 15f, ColSunsetGold, ColInk, 0f, 0f, OnCycleMatchTimeLimitClicked);
+            PlaceAnchored(btnLT.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(108f, 0f), new Vector2(204f, 34f));
+            localTimeLimitBtnText = btnLT.GetComponentInChildren<TextMeshProUGUI>(true);
+            RefreshHostTimeLimitLabel();
         }
 
         private void BuildOnlineLobbyRoomPanel(Transform parent, float anchoredX)
@@ -1506,9 +1603,12 @@ namespace Perretes.UI
             voteStatusBannerText = PerretesCartoonUIArt.CreateTMP(voteBox.transform, "VoteResultBanner", "Haz clic en una Arena para votar · Elige tu perro abajo", 13f, TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.BodyFont);
             PlaceAnchored(voteStatusBannerText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(406f, 24f));
 
+            // Botones de Modo (Normal/Cadenas) y Tiempo DENTRO de la Lobby Online
+            EnsureOnlineLobbyRuleButtons(onlineLobbyRoomPanel.transform);
+
             // Boton de Lanzamiento del Host
             hostLaunchLobbyBtn = CreateComicActionButton(onlineLobbyRoomPanel.transform, "BtnHostLaunchLobby", "¡INICIAR PARTIDA! >>", 24f, ColFaberGreen, ColInk, 0f, 0f, OnHostStartLobbyMatchClicked);
-            PlaceAnchored(hostLaunchLobbyBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 42f), new Vector2(426f, 54f));
+            PlaceAnchored(hostLaunchLobbyBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 38f), new Vector2(426f, 48f));
             hostLaunchLobbyBtnImg = hostLaunchLobbyBtn.GetComponent<Image>();
             hostLaunchLobbyBtnText = hostLaunchLobbyBtn.GetComponentInChildren<TextMeshProUGUI>();
 
@@ -1555,6 +1655,8 @@ namespace Perretes.UI
                 voteStatusBannerText = voteBox.Find("VoteResultBanner")?.GetComponent<TextMeshProUGUI>();
             }
 
+            EnsureOnlineLobbyRuleButtons(lobbyTr);
+
             hostLaunchLobbyBtn = BindButton(lobbyTr, "BtnHostLaunchLobby", OnHostStartLobbyMatchClicked);
             if (hostLaunchLobbyBtn != null)
             {
@@ -1567,6 +1669,8 @@ namespace Perretes.UI
         {
             GameObject dock = CreateComicCard(parent, "BottomRosterDock", new Color(0.07f, 0.06f, 0.13f, 0.93f), addHalftone: true, addDropShadow: true);
             PlaceAnchored(dock.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0f, 152f), new Vector2(1860f, 224f));
+
+            EnsureLocalMatchRulesBar(dock.transform);
 
             cursorSlotToggleBar = new GameObject("CursorSlotBar", typeof(RectTransform));
             cursorSlotToggleBar.transform.SetParent(dock.transform, false);
@@ -2168,9 +2272,11 @@ namespace Perretes.UI
             if (onlineConnectPanel != null) onlineConnectPanel.SetActive(isOnline && !inOnlineLobby);
             if (onlineLobbyRoomPanel != null) onlineLobbyRoomPanel.SetActive(inOnlineLobby);
             if (cursorSlotToggleBar != null) cursorSlotToggleBar.SetActive(!isOnline);
+            if (localMatchRulesBar != null) localMatchRulesBar.SetActive(currentFlow == LobbyFlowType.Local2P);
             if (launchMatchBtnObj != null) launchMatchBtnObj.SetActive(!isOnline);
 
             if (inOnlineLobby) RefreshOnlineLobbyWidgets();
+            RefreshHostTimeLimitLabel();
 
             PopulateDossier(true, p1Choice, p1LockedReady, "JUGADOR 1 (1P)");
             if (!isOnline)

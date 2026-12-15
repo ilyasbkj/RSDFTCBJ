@@ -19,4 +19,4 @@ MonoBehaviour:
   KnockbackResistance: 1.05
   BasicAttack: {fileID: 11400000, guid: 9a200374df26f4b4ba2d2776777f5f30, type: 2}
   SpecialAbility: {fileID: 11400000, guid: 0d032c3722f849d4792ec66728e8ab84, type: 2}
-  HealAbility: {fileID: 11400000, guid: 99f812f865597e743b71f99c4a468474, type: 2}
+  HealAbility: {fileID: 11400000, guid: b7a4c9e21f884d3ab61c90e4a52d7f11, type: 2}
