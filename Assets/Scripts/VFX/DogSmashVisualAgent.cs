@@ -808,7 +808,8 @@ namespace Perretes.VFX
                 badgeRoot.gameObject.SetActive(true);
 
             float bob = Mathf.Sin(Time.time * 4.2f + health.PlayerSlotIndex) * 0.035f;
-            badgeRoot.position = transform.position + new Vector3(0f, OverheadBadgeHeight + bob, -0.15f);
+            float specialLift = GetComponent<SuneoInsulinSpecialAbility>()?.OverheadBadgeLift ?? 0f;
+            badgeRoot.position = transform.position + new Vector3(0f, OverheadBadgeHeight + specialLift + bob, -0.15f);
             badgeRoot.rotation = Quaternion.identity;
 
             int slot = Mathf.Clamp(health.PlayerSlotIndex, 1, 4);

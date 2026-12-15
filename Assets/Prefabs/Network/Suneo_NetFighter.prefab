@@ -585,6 +585,7 @@ GameObject:
   - component: {fileID: 1925335372984082771}
   - component: {fileID: 4962491017689577592}
   - component: {fileID: 2145244346917660108}
+  - component: {fileID: 1890263013881568405}
   m_Layer: 0
   m_Name: Suneo_NetFighter
   m_TagString: Untagged
@@ -696,14 +697,14 @@ MonoBehaviour:
   RigBinder: {fileID: 2635036663164426322}
   VisualRoot: {fileID: 0}
   OpponentTarget: {fileID: 0}
-  WalkSpeed: 5.2
-  WalkBackwardSpeed: 3.8
-  DashRunSpeed: 8.6
-  DashInitialBurst: 10.5
+  WalkSpeed: 3.9
+  WalkBackwardSpeed: 2.85
+  DashRunSpeed: 6.45
+  DashInitialBurst: 7.875
   GroundAcceleration: 65
   GroundDeceleration: 75
   AirAcceleration: 32
-  AirMaxHorizontalSpeed: 6.8
+  AirMaxHorizontalSpeed: 5.1
   DoubleTapDashWindow: 0.24
   JumpHeight: 2.35
   TimeToJumpApex: 0.34
@@ -1555,3 +1556,26 @@ Transform:
   m_Children: []
   m_Father: {fileID: 7487783040629643954}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1890263013881568405
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5039248115729826882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bba27a7be1204490a55dace6842cc75e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  SyringePrefab: {fileID: 919132149155446097, guid: 7fb37ef833e68304b9f7fd2c1a339211, type: 3}
+  BuffDuration: 15
+  DamageMultiplier: 2
+  SpeedBonus: 1.5
+  SyringeScale: 1.65
+  ColaPrefab: {fileID: 4707546880681855242, guid: 7a469179c92f4cf4eb25aa725167ea9e, type: 3}
+  DrawAt: 0.36
+  GrabAt: 0.64
+  InjectAt: 1.3
+  ThrowAt: 1.92
+  SequenceDuration: 2.35

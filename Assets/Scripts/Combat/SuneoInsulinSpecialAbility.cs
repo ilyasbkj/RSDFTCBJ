@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Perretes.Combat
 {
-    /// <summary>Special move used only by Suneo: draws and injects insulin, then grants a timed combat boost.</summary>
+    /// <summary>Animates Suneo’s insulin boost and Coca-Cola heal.</summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(10000)]
     public sealed class SuneoInsulinSpecialAbility : MonoBehaviour
@@ -16,6 +16,14 @@ namespace Perretes.Combat
         [Min(1f)] public float DamageMultiplier = 2f;
         [Min(0f)] public float SpeedBonus = 1.5f;
         [Min(0.1f)] public float SyringeScale = 0.8f;
+
+        [Header("Coca-Cola")]
+        public GameObject ColaPrefab;
+        private const float ColaThrowAt = 2.26f;
+        private const float ColaSequenceDuration = 2.76f;
+        private bool drinkingCola;
+        private DogAbilitySO sequenceAbility;
+        private Transform bottleCap;
 
         [Header("Animation timing")]
         public float DrawAt = 0.36f;
@@ -29,30 +37,34 @@ namespace Perretes.Combat
         private DogProceduralAnimator25D proceduralAnimator;
         private DogRigBinder rig;
 
+        private Quaternion pelvisRest;
+        private Vector3 pelvisPositionRest;
+        private PlantedLeg rearLeft, rearRight;
+        private Perretes.VFX.SuneoBoostAura aura;
         private Quaternion spine01Rest, spine02Rest, chestRest, neckRest, headRest;
         private Quaternion frontUpperLRest, frontLowerLRest, frontPawLRest;
         private Quaternion frontUpperRRest, frontLowerRRest, frontPawRRest;
         private Quaternion tailRest;
         private Vector3 frontPawLRestRoot, frontPawRRestRoot;
         private bool hasPose;
-        private bool proceduralWasEnabled;
-        private bool hasProceduralState;
         private bool isSubscribed;
         private bool sequenceActive;
         private bool buffActive;
-        private bool syringeReleased;
+        private bool propReleased;
         private float sequenceTime;
         private float buffRemaining;
 
         private float baseWalkSpeed, baseBackwardSpeed, baseDashSpeed, baseDashBurst, baseAirSpeed;
-        private GameObject syringeInstance;
-        private Transform syringeTransform;
+        private GameObject propInstance;
+        private Transform propTransform;
         private Vector3 thrownVelocity;
         private float thrownRemaining;
 
         public float OutgoingDamageMultiplier => buffActive ? DamageMultiplier : 1f;
         public float BuffTimeRemaining => buffActive ? buffRemaining : 0f;
         public bool IsPlayingSpecial => sequenceActive;
+        public bool IsBoosted => buffActive;
+        public float OverheadBadgeLift { get; private set; }
 
         private void OnEnable()
         {
@@ -99,7 +111,7 @@ namespace Perretes.Combat
             RestorePose();
             RestoreBuff();
             RestoreAnimationSystems();
-            DestroySyringe();
+            DestroyProp();
         }
 
         private void OnDisable()
@@ -109,7 +121,7 @@ namespace Perretes.Combat
             RestorePose();
             RestoreBuff();
             RestoreAnimationSystems();
-            DestroySyringe();
+            DestroyProp();
         }
 
         private void UnsubscribeFromCombat()
@@ -132,14 +144,28 @@ namespace Perretes.Combat
                 if (buffRemaining <= 0f) RestoreBuff();
             }
 
-            UpdateThrownSyringe(dt);
+            UpdateThrownProp(dt);
             if (!sequenceActive) return;
+
+            if (combat.CurrentAbility != sequenceAbility)
+            {
+                sequenceActive = false;
+                RestorePose();
+                RestoreAnimationSystems();
+                if (!propReleased) DestroyProp();
+                return;
+            }
 
             sequenceTime += dt;
             ApplySpecialPose(sequenceTime);
-            UpdateSyringe(sequenceTime);
+            if (drinkingCola) UpdateBottle(sequenceTime);
+            else
+            {
+                if (sequenceTime >= InjectAt && !buffActive) ApplyBuff();
+                UpdateSyringe(sequenceTime);
+            }
 
-            if (sequenceTime >= SequenceDuration)
+            if (sequenceTime >= (drinkingCola ? ColaSequenceDuration : SequenceDuration))
             {
                 sequenceActive = false;
                 RestorePose();
@@ -149,30 +175,38 @@ namespace Perretes.Combat
 
         private void HandleAbilityTriggered(DogAbilitySlot slot)
         {
-            if (slot != DogAbilitySlot.Special || sequenceActive) return;
-            BeginSpecial();
+            bool isCola = slot == DogAbilitySlot.Heal && ColaPrefab != null
+                && combat.CurrentAbility.EffectType == DogAbilityEffectType.InstantSelfHeal;
+            if (slot != DogAbilitySlot.Special && !isCola) return;
+            if (sequenceActive) RestorePose();
+            BeginSequence(isCola);
         }
 
-        private void BeginSpecial()
+        private void BeginSequence(bool isCola)
         {
             if (!hasPose) CacheRestPose();
             sequenceTime = 0f;
             sequenceActive = true;
-            buffActive = false;
-            syringeReleased = false;
-            if (proceduralAnimator != null && !proceduralAnimator.enabled) proceduralAnimator.enabled = true;
-            proceduralWasEnabled = proceduralAnimator != null && proceduralAnimator.enabled;
-            hasProceduralState = proceduralAnimator != null;
+            drinkingCola = isCola;
+            sequenceAbility = combat.CurrentAbility;
+            if (!isCola) RestoreBuff();
+            propReleased = false;
             if (proceduralAnimator != null) proceduralAnimator.enabled = false;
 
-            if (syringeInstance != null) Destroy(syringeInstance);
-            syringeInstance = SyringePrefab != null ? Instantiate(SyringePrefab) : null;
-            if (syringeInstance != null)
+            DestroyProp();
+            GameObject prefab = isCola ? ColaPrefab : SyringePrefab;
+            propInstance = prefab != null ? Instantiate(prefab) : null;
+            if (propInstance != null)
             {
-                syringeInstance.name = "Suneo_InsulinSyringe";
-                syringeInstance.transform.localScale *= SyringeScale;
-                syringeTransform = syringeInstance.transform;
-                syringeInstance.SetActive(false);
+                propInstance.name = isCola ? "Suneo_ColaBottle" : "Suneo_InsulinSyringe";
+                if (isCola)
+                {
+                    foreach (Transform child in propInstance.GetComponentsInChildren<Transform>())
+                        if (child.name == "tappo") { bottleCap = child; break; }
+                }
+                else propInstance.transform.localScale *= SyringeScale;
+                propTransform = propInstance.transform;
+                propInstance.SetActive(false);
             }
         }
 
@@ -181,6 +215,11 @@ namespace Perretes.Combat
             if (rig == null) rig = GetComponentInChildren<DogRigBinder>();
             if (rig == null) return;
             rig.AutoBind();
+            if (rig.Pelvis == null || !rig.FrontLegR.IsValid || !rig.FrontLegL.IsValid) return;
+            pelvisRest = rig.Pelvis.localRotation;
+            pelvisPositionRest = rig.Pelvis.localPosition;
+            rearLeft = new PlantedLeg(rig.BackLegL, transform);
+            rearRight = new PlantedLeg(rig.BackLegR, transform);
             spine01Rest = LocalRotation(rig.Spine01);
             spine02Rest = LocalRotation(rig.Spine02);
             chestRest = LocalRotation(rig.Chest);
@@ -208,52 +247,101 @@ namespace Perretes.Combat
         {
             if (!hasPose || rig == null) return;
 
-            float rise = Smooth(t, 0.22f, 0.78f) * (1f - Smooth(t, 1.66f, 2.16f));
-            float tuck = Smooth(t, 0.10f, 0.60f) * (1f - Smooth(t, 1.63f, 2.12f));
+            float end = drinkingCola ? ColaSequenceDuration : SequenceDuration;
+            float throwTime = drinkingCola ? ColaThrowAt : ThrowAt;
+            float landing = end - 0.06f;
+            float rise = Smooth(t, 0.12f, 0.81f) * (1f - Smooth(t, throwTime - 0.05f, landing));
+            OverheadBadgeLift = rise * 0.68f;
+            float crouch = Smooth(t, 0f, 0.14f) * (1f - Smooth(t, 0.14f, 0.36f));
+            float settle = Smooth(t, throwTime + 0.10f, landing) * (1f - Smooth(t, landing, end));
+            float sip = drinkingCola ? ColaSip(t) : 0f;
+            float windupStart = drinkingCola ? 1.94f : InjectAt + 0.23f;
+            float windup = Smooth(t, windupStart, throwTime - 0.12f) * (1f - Smooth(t, throwTime - 0.12f, throwTime));
+            float release = Smooth(t, throwTime - 0.12f, throwTime) * (1f - Smooth(t, throwTime + 0.06f, landing));
+            float reach = Smooth(t, 0.10f, GrabAt) * (1f - Smooth(t, throwTime + 0.06f, landing));
+            Vector3 forward = transform.forward;
+            Vector3 up = transform.up;
+            Vector3 right = transform.right;
 
-            SetRotation(rig.Spine01, spine01Rest, 20f * rise, 0f, 0f);
-            SetRotation(rig.Spine02, spine02Rest, 28f * rise, 0f, 0f);
-            SetRotation(rig.Chest, chestRest, 10f * rise, 0f, 0f);
-            // Counter-rotate the neck and head so the dog keeps its face level while rearing up.
-            SetRotation(rig.Neck, neckRest, -34f * rise, 0f, 0f);
-            SetRotation(rig.Head, headRest, -24f * rise, 0f, 0f);
-            SetRotation(rig.Tail01, tailRest, -12f * rise, 0f, 0f);
+            // Shift the hips over the planted hind paws before straightening the torso.
+            Transform pelvis = rig.Pelvis;
+            Vector3 shift = up * (0.025f * rise - 0.07f * crouch - 0.04f * settle)
+                - forward * (0.21f * rise + 0.045f * crouch);
+            pelvis.localPosition = pelvisPositionRest + pelvis.parent.InverseTransformVector(shift);
+            pelvis.rotation = Quaternion.AngleAxis(-44f * rise, right) * pelvis.parent.rotation * pelvisRest;
+            SetRotation(rig.Spine01, spine01Rest, 5f * rise, 0f, 0f);
+            SetRotation(rig.Spine02, spine02Rest, 7f * rise, 0f, 0f);
+            SetRotation(rig.Chest, chestRest, 3f * rise, -7f * windup + 5f * release, 0f);
+            SetRotation(rig.Neck, neckRest, -21f * rise, 0f, 0f);
+            SetRotation(rig.Head, headRest, -16f * rise + 14f * sip, 0f, 0f);
+            SetRotation(rig.Tail01, tailRest, -28f * rise, 7f * windup, 0f);
 
-            Vector3 restPawR = transform.TransformPoint(frontPawRRestRoot);
-            Vector3 restPawL = transform.TransformPoint(frontPawLRestRoot);
-            Vector3 bellyHand = transform.TransformPoint(new Vector3(0.12f, 0.52f, 0.18f));
-            Vector3 injectionHand = transform.TransformPoint(new Vector3(0.12f, 0.68f, 0.23f));
-            Vector3 rightTarget;
-            if (t < 1.08f)
+            float support = Smooth(t, 0f, 0.12f) * (1f - Smooth(t, landing, end));
+            rearLeft.Plant(transform, support);
+            rearRight.Plant(transform, support);
+            rig.FrontLegR.UpperLeg.localRotation = frontUpperRRest;
+            rig.FrontLegR.LowerLeg.localRotation = frontLowerRRest;
+            rig.FrontLegR.Paw.localRotation = frontPawRRest;
+            rig.FrontLegL.UpperLeg.localRotation = frontUpperLRest;
+            rig.FrontLegL.LowerLeg.localRotation = frontLowerLRest;
+            rig.FrontLegL.Paw.localRotation = frontPawLRest;
+
+            Vector3 chest = rig.Chest.position;
+            Vector3 bellyHand = Vector3.Lerp(pelvis.position, chest, 0.57f)
+                + right * 0.24f + forward * 0.075f - up * 0.045f;
+            Vector3 injectionHand = chest + right * 0.24f + forward * 0.135f - up * 0.18f;
+            Vector3 rightTarget = drinkingCola
+                ? Vector3.Lerp(bellyHand, BottleAtMouth(t) - right * 0.065f - up * 0.03f, sip)
+                : Vector3.Lerp(bellyHand, injectionHand, InjectionPress(t));
+            rightTarget += (right * 0.13f - forward * 0.17f + up * 0.09f) * windup;
+            rightTarget += (right * 0.13f + forward * 0.39f - up * 0.04f) * release;
+            Vector3 leftTarget = chest - right * 0.17f + forward * 0.20f - up * 0.24f;
+            TwoBoneIKSolver.Solve(rig.FrontLegR.UpperLeg, rig.FrontLegR.LowerLeg, rig.FrontLegR.Paw,
+                Vector3.Lerp(transform.TransformPoint(frontPawRRestRoot), rightTarget, reach), -forward + right * 0.25f, support);
+            TwoBoneIKSolver.Solve(rig.FrontLegL.UpperLeg, rig.FrontLegL.LowerLeg, rig.FrontLegL.Paw,
+                Vector3.Lerp(transform.TransformPoint(frontPawLRestRoot), leftTarget, rise), -forward - right * 0.25f, support);
+        }
+
+        private float InjectionPress(float t)
+        {
+            return Smooth(t, InjectAt - 0.30f, InjectAt)
+                * (1f - Smooth(t, InjectAt + 0.19f, ThrowAt - 0.14f));
+        }
+
+        private struct PlantedLeg
+        {
+            private readonly DogLegLimbRefs bones;
+            private readonly Quaternion thigh, shin, paw, pawFacing;
+            private readonly Vector3 foot, kneePole;
+
+            public PlantedLeg(DogLegLimbRefs bones, Transform fighter)
             {
-                rightTarget = Vector3.Lerp(restPawR, bellyHand, Smooth(t, 0.08f, 0.58f));
-            }
-            else if (t < 1.30f)
-            {
-                rightTarget = Vector3.Lerp(bellyHand, injectionHand, Smooth(t, 1.08f, 1.30f));
-            }
-            else if (t < 1.56f)
-            {
-                rightTarget = injectionHand;
-            }
-            else if (t < 1.84f)
-            {
-                rightTarget = Vector3.Lerp(injectionHand, bellyHand, Smooth(t, 1.56f, 1.84f));
-            }
-            else
-            {
-                rightTarget = Vector3.Lerp(bellyHand, restPawR, Smooth(t, 1.84f, 2.16f));
+                this.bones = bones;
+                thigh = LocalRotation(bones.UpperLeg);
+                shin = LocalRotation(bones.LowerLeg);
+                paw = LocalRotation(bones.Paw);
+                pawFacing = bones.IsValid ? Quaternion.Inverse(fighter.rotation) * bones.Paw.rotation : Quaternion.identity;
+                foot = bones.IsValid ? fighter.InverseTransformPoint(bones.Paw.position) : Vector3.zero;
+                kneePole = bones.IsValid ? fighter.InverseTransformDirection(bones.LowerLeg.position -
+                    Vector3.Lerp(bones.UpperLeg.position, bones.Paw.position, 0.5f)) : Vector3.forward;
             }
 
-            Vector3 leftChest = transform.TransformPoint(new Vector3(-0.12f, 0.64f, 0.15f));
-            Vector3 leftTarget = Vector3.Lerp(restPawL, leftChest, rise);
-            Vector3 elbowPole = -transform.forward + transform.up * 0.65f;
-            Perretes.AnimationSystem.TwoBoneIKSolver.Solve(
-                rig.FrontLegR.UpperLeg, rig.FrontLegR.LowerLeg, rig.FrontLegR.Paw,
-                rightTarget, elbowPole, tuck);
-            Perretes.AnimationSystem.TwoBoneIKSolver.Solve(
-                rig.FrontLegL.UpperLeg, rig.FrontLegL.LowerLeg, rig.FrontLegL.Paw,
-                leftTarget, elbowPole, rise);
+            public void Plant(Transform fighter, float weight)
+            {
+                if (!bones.IsValid) return;
+                Restore();
+                TwoBoneIKSolver.Solve(bones.UpperLeg, bones.LowerLeg, bones.Paw,
+                    fighter.TransformPoint(foot), fighter.TransformDirection(kneePole), weight);
+                bones.Paw.rotation = Quaternion.Slerp(bones.Paw.rotation, fighter.rotation * pawFacing, weight);
+            }
+
+            public void Restore()
+            {
+                if (!bones.IsValid) return;
+                bones.UpperLeg.localRotation = thigh;
+                bones.LowerLeg.localRotation = shin;
+                bones.Paw.localRotation = paw;
+            }
         }
 
         private static void SetRotation(Transform bone, Quaternion rest, float x, float y, float z)
@@ -263,7 +351,12 @@ namespace Perretes.Combat
 
         private void RestorePose()
         {
+            OverheadBadgeLift = 0f;
             if (!hasPose || rig == null) return;
+            rig.Pelvis.localPosition = pelvisPositionRest;
+            rig.Pelvis.localRotation = pelvisRest;
+            rearLeft.Restore();
+            rearRight.Restore();
             SetRotation(rig.Spine01, spine01Rest, 0f, 0f, 0f);
             SetRotation(rig.Spine02, spine02Rest, 0f, 0f, 0f);
             SetRotation(rig.Chest, chestRest, 0f, 0f, 0f);
@@ -280,56 +373,62 @@ namespace Perretes.Combat
 
         private void UpdateSyringe(float t)
         {
-            if (syringeTransform == null) return;
-            if (t >= ThrowAt && !syringeReleased)
+            if (propTransform == null || propReleased) return;
+            propInstance.SetActive(t >= DrawAt);
+            if (t < DrawAt) return;
+
+            Vector3 right = transform.right;
+            Vector3 forward = transform.forward;
+            Vector3 up = transform.up;
+            Vector3 chest = hasPose ? rig.Chest.position : transform.position + up * 0.65f;
+            Vector3 belly = hasPose ? Vector3.Lerp(rig.Pelvis.position, chest, 0.48f) + right * 0.17f : chest;
+            Vector3 paw = hasPose ? rig.FrontLegR.Paw.position : chest + right * 0.25f;
+            Vector3 grip = paw + right * 0.055f + up * 0.035f;
+            Vector3 contact = chest + right * 0.14f + forward * 0.075f - up * 0.20f;
+            Vector3 axis = Vector3.Lerp((forward + up * 0.45f).normalized, (contact - grip).normalized, InjectionPress(t));
+            propTransform.SetPositionAndRotation(
+                Vector3.Lerp(belly, grip + axis * 0.035f, Smooth(t, DrawAt, GrabAt)),
+                Quaternion.LookRotation(axis, up));
+            if (t >= ThrowAt) ThrowProp();
+        }
+
+        private static float ColaSip(float t)
+        {
+            return Smooth(t, 0.79f, 1.24f) * (1f - Smooth(t, 1.82f, 2.07f));
+        }
+
+        private Vector3 BottleAxis(float t)
+        {
+            // The mouth of the bottle leads while its base lifts for the sip.
+            return Vector3.Lerp(transform.up, (-transform.forward - transform.up * 0.33f).normalized, ColaSip(t)).normalized;
+        }
+
+        private Vector3 BottleAtMouth(float t)
+        {
+            Vector3 mouth = rig.SocketMouth != null ? rig.SocketMouth.position : rig.Head.position + transform.forward * 0.14f;
+            return mouth + transform.right * 0.078f - BottleAxis(t) * 0.195f;
+        }
+
+        private void UpdateBottle(float t)
+        {
+            if (propTransform == null || propReleased) return;
+            propInstance.SetActive(t >= 0.33f);
+            if (t < 0.33f) return;
+            if (bottleCap != null && t >= 0.98f) bottleCap.gameObject.SetActive(false);
+
+            Vector3 center = transform.position + transform.up * 0.60f + transform.right * 0.21f;
+            if (hasPose)
             {
-                ThrowSyringe();
-                return;
+                Vector3 belly = Vector3.Lerp(rig.Pelvis.position, rig.Chest.position, 0.50f)
+                    + transform.right * 0.17f;
+                Vector3 hand = rig.FrontLegR.Paw.position + transform.right * 0.085f + transform.up * 0.035f;
+                center = Vector3.Lerp(belly, hand, Smooth(t, 0.33f, GrabAt));
+                center = Vector3.Lerp(center, BottleAtMouth(t), ColaSip(t));
             }
 
-            if (t < DrawAt)
-            {
-                syringeInstance.SetActive(false);
-                return;
-            }
-
-            syringeInstance.SetActive(true);
-            Vector3 belly = transform.TransformPoint(new Vector3(0.10f, 0.48f, 0.04f));
-            Vector3 paw = rig != null && rig.SocketPropR != null
-                ? rig.SocketPropR.position
-                : transform.TransformPoint(new Vector3(0.12f, 0.82f, 0.18f));
-            Vector3 injection = transform.TransformPoint(new Vector3(0.12f, 0.62f, 0.22f));
-            float grabEnd = Mathf.Max(DrawAt + 0.05f, GrabAt);
-            float injectStart = 1.08f;
-            float injectEnd = Mathf.Max(injectStart + 0.05f, InjectAt);
-
-            if (t < grabEnd)
-            {
-                syringeTransform.position = Vector3.Lerp(belly, paw, Smooth(t, DrawAt, grabEnd));
-            }
-            else if (t < injectStart)
-            {
-                syringeTransform.position = paw;
-            }
-            else if (t < injectEnd)
-            {
-                syringeTransform.position = Vector3.Lerp(paw, injection, Smooth(t, injectStart, injectEnd));
-            }
-            else if (t < 1.56f)
-            {
-                syringeTransform.position = injection;
-                if (!buffActive) ApplyBuff();
-            }
-            else if (t < 1.84f)
-            {
-                syringeTransform.position = Vector3.Lerp(injection, paw, Smooth(t, 1.56f, 1.84f));
-            }
-            else
-            {
-                syringeTransform.position = paw;
-            }
-
-            syringeTransform.rotation = Quaternion.LookRotation(-transform.forward, Vector3.up);
+            propTransform.SetPositionAndRotation(center,
+                Quaternion.LookRotation(transform.right, BottleAxis(t)));
+            if (t >= ColaThrowAt) ThrowProp();
         }
 
         private void ApplyBuff()
@@ -337,6 +436,8 @@ namespace Perretes.Combat
             if (buffActive) return;
             buffActive = true;
             buffRemaining = BuffDuration;
+            if (aura == null) aura = gameObject.AddComponent<Perretes.VFX.SuneoBoostAura>();
+            aura.enabled = true;
             if (movement != null)
             {
                 movement.WalkSpeed = baseWalkSpeed + SpeedBonus;
@@ -353,6 +454,7 @@ namespace Perretes.Combat
             if (!buffActive) return;
             buffActive = false;
             buffRemaining = 0f;
+            if (aura != null) aura.enabled = false;
             if (movement != null)
             {
                 movement.WalkSpeed = baseWalkSpeed;
@@ -364,39 +466,38 @@ namespace Perretes.Combat
             }
         }
 
-        private void ThrowSyringe()
+        private void ThrowProp()
         {
-            if (syringeTransform == null || syringeReleased) return;
-            syringeReleased = true;
-            syringeTransform.SetParent(null, true);
-            thrownVelocity = transform.forward * 3.2f + Vector3.up * 1.9f;
+            if (propTransform == null || propReleased) return;
+            propReleased = true;
+            propTransform.SetParent(null, true);
+            thrownVelocity = transform.forward * 4.7f + Vector3.up * 1.8f;
             thrownRemaining = 1.4f;
         }
 
-        private void UpdateThrownSyringe(float dt)
+        private void UpdateThrownProp(float dt)
         {
-            if (!syringeReleased || syringeTransform == null) return;
+            if (!propReleased || propTransform == null) return;
             thrownRemaining -= dt;
             thrownVelocity += Physics.gravity * 0.45f * dt;
-            syringeTransform.position += thrownVelocity * dt;
-            syringeTransform.Rotate(transform.right, 540f * dt, Space.World);
-            if (thrownRemaining <= 0f) DestroySyringe();
+            propTransform.position += thrownVelocity * dt;
+            propTransform.Rotate(transform.right, 540f * dt, Space.World);
+            if (thrownRemaining <= 0f) DestroyProp();
         }
 
-        private void DestroySyringe()
+        private void DestroyProp()
         {
-            if (syringeInstance != null) Destroy(syringeInstance);
-            syringeInstance = null;
-            syringeTransform = null;
-            syringeReleased = false;
+            if (propInstance != null) Destroy(propInstance);
+            propInstance = null;
+            propTransform = null;
+            bottleCap = null;
+            propReleased = false;
             thrownRemaining = 0f;
         }
 
         private void RestoreAnimationSystems()
         {
             if (proceduralAnimator != null) proceduralAnimator.enabled = true;
-            proceduralWasEnabled = true;
-            hasProceduralState = false;
         }
 
         private static float Smooth(float value, float start, float end)

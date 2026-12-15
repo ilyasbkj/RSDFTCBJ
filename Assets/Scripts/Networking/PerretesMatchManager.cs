@@ -77,6 +77,7 @@ namespace Perretes.Networking
         public event Action<string> OnStatusMessage;
         public event Action<bool> OnMatchActiveChanged;
         public event Action<bool> OnLobbyConnectionChanged;
+        public const float VictoryShowcaseDuration = 3.8f;
         public event Action<int, string, DogCharacterId> OnMatchVictory;
 
         public bool IsInOnlineLobby
@@ -355,7 +356,7 @@ namespace Perretes.Networking
                 }
 
                 string winnerName = attackerHp.DisplayName;
-                DogCharacterId winnerChar = InferCharacterIdFromName(winnerName);
+                DogCharacterId winnerChar = ResolveWinnerCharacter(attackerHp);
 
                 if (CurrentMode == PerretesGameMode.OnlineHost)
                 {
@@ -425,7 +426,7 @@ namespace Perretes.Networking
 
                 int winnerSlot = lastAlive != null ? lastAlive.PlayerSlotIndex : 0;
                 string winnerName = lastAlive != null ? lastAlive.DisplayName : "EMPATE";
-                DogCharacterId winnerChar = InferCharacterIdFromName(winnerName);
+                DogCharacterId winnerChar = ResolveWinnerCharacter(lastAlive);
 
                 if (CurrentMode == PerretesGameMode.OnlineHost)
                 {
@@ -447,10 +448,24 @@ namespace Perretes.Networking
             }
         }
 
-        private static DogCharacterId InferCharacterIdFromName(string fighterName)
+        private DogCharacterId ResolveWinnerCharacter(DogHealthAndStatus fighter)
         {
-            if (!string.IsNullOrEmpty(fighterName) && fighterName.ToLowerInvariant().Contains("dafne"))
-                return DogCharacterId.Dafne;
+            if (fighter == null) return DogCharacterId.Lola;
+            if (CurrentMode == PerretesGameMode.LocalTwoPlayer)
+                return fighter.PlayerSlotIndex == 2 ? pendingLocalP2 : pendingLocalP1;
+
+            var networkFighter = fighter.GetComponent<NetworkObject>();
+            if (networkFighter != null && pendingClientCharacters.TryGetValue(networkFighter.OwnerClientId, out var selected))
+            {
+                var prefab = GetPrefabForCharacter(selected);
+                if (prefab != null && prefab.GetComponent<NetworkObject>() != null) return selected;
+            }
+
+            if (Characters != null)
+                foreach (var character in Characters)
+                    if (string.Equals(character.DisplayName, fighter.DisplayName, StringComparison.OrdinalIgnoreCase))
+                        return character.Id;
+
             return DogCharacterId.Lola;
         }
 

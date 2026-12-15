@@ -49726,7 +49726,7 @@ MonoBehaviour:
       leyendo filosof\xEDa a ladridos y se cura caminando."
     MovesSummary: "KIT: Mordisco \xB7 Leer Libro (Duerme) \xB7 Porro en Movimiento"
     StatPower: 8
-    StatSpeed: 6
+    StatSpeed: 9
     StatTankiness: 9
     MasteryLevel: 15
     ThemeColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
@@ -49783,10 +49783,10 @@ MonoBehaviour:
     FighterClass: 1
     ClassDisplayLabel: LUCHADOR
     Description: Suneo entra al combate.
-    MovesSummary: 'KIT: Mordisco'
-    StatPower: 7
-    StatSpeed: 7
-    StatTankiness: 7
+    MovesSummary: "KIT: Mordisco \xB7 Insulina \xB7 Coca-Cola"
+    StatPower: 9
+    StatSpeed: 8
+    StatTankiness: 10
     MasteryLevel: 1
     ThemeColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
     SecondaryColor: {r: 0.08, g: 0.84, b: 0.44, a: 1}

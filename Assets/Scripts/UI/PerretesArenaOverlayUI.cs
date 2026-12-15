@@ -62,6 +62,11 @@ namespace Perretes.UI
         private int localSelectedArenaIdx = 0;
         private bool localVictoryShown;
         private PerretesOnlineLobbyState subscribedLobby;
+        private bool onlineVictoryQueued;
+        private Coroutine victoryTransition;
+        private PerretesVictoryShowcase showcase;
+        private bool canChooseVictoryDance;
+        private bool relayVictoryDance;
 
         private void Awake()
         {
@@ -152,6 +157,7 @@ namespace Perretes.UI
             if (PerretesMatchManager.Instance != null)
             {
                 PerretesMatchManager.Instance.OnMatchVictory += HandleLocalMatchVictory;
+                PerretesMatchManager.Instance.OnMatchActiveChanged += HandleMatchActiveChanged;
                 PickDefaultNextLocalArena();
             }
             TryBindOnlineLobbyEvents();
@@ -160,13 +166,16 @@ namespace Perretes.UI
 
         private void OnDestroy()
         {
+            ClearVictoryPresentation();
             if (PerretesMatchManager.Instance != null)
             {
                 PerretesMatchManager.Instance.OnMatchVictory -= HandleLocalMatchVictory;
+                PerretesMatchManager.Instance.OnMatchActiveChanged -= HandleMatchActiveChanged;
             }
             if (subscribedLobby != null)
             {
                 subscribedLobby.OnLobbyStateChanged -= SyncOnlineVictoryPanelState;
+                subscribedLobby.OnVictoryDance -= PlayOnlineVictoryDance;
                 subscribedLobby = null;
             }
         }
@@ -198,6 +207,13 @@ namespace Perretes.UI
                 return;
             }
 
+            if (canChooseVictoryDance && showcase != null)
+            {
+                if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) ChooseVictoryDance(1);
+                else if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) ChooseVictoryDance(2);
+                else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) ChooseVictoryDance(3);
+            }
+
             if (mm != null && mm.CurrentMode == PerretesGameMode.Training)
             {
                 if (kb.rKey.wasPressedThisFrame) mm.ResetTrainingPositionsAndHealth();
@@ -209,9 +225,14 @@ namespace Perretes.UI
         {
             var lobby = PerretesOnlineLobbyState.Instance;
             if (lobby == null || !lobby.IsSpawned || subscribedLobby == lobby) return;
-            if (subscribedLobby != null) subscribedLobby.OnLobbyStateChanged -= SyncOnlineVictoryPanelState;
+            if (subscribedLobby != null)
+            {
+                subscribedLobby.OnLobbyStateChanged -= SyncOnlineVictoryPanelState;
+                subscribedLobby.OnVictoryDance -= PlayOnlineVictoryDance;
+            }
             subscribedLobby = lobby;
             subscribedLobby.OnLobbyStateChanged += SyncOnlineVictoryPanelState;
+            subscribedLobby.OnVictoryDance += PlayOnlineVictoryDance;
         }
 
         private void PickDefaultNextLocalArena()
@@ -239,7 +260,7 @@ namespace Perretes.UI
         {
             if (spectatorBannerObj == null) return;
             var mm = PerretesMatchManager.Instance;
-            bool victoryOpen = victoryPanelObj != null && victoryPanelObj.activeSelf;
+            bool victoryOpen = victoryTransition != null || (victoryPanelObj != null && victoryPanelObj.activeSelf);
 
             if (mm == null || mm.CurrentMode == PerretesGameMode.Training || victoryOpen)
             {
@@ -400,9 +421,10 @@ namespace Perretes.UI
             var mm = PerretesMatchManager.Instance;
             if (mm == null || mm.CurrentMode != PerretesGameMode.LocalTwoPlayer) return;
 
+            if (localVictoryShown) return;
             localVictoryShown = true;
             PickDefaultNextLocalArena();
-            ShowVictoryPanel(winnerSlot, winnerName, isOnline: false);
+            PresentVictory(winnerSlot, winnerName, winnerChar, isOnline: false);
         }
 
         private void SyncOnlineVictoryPanelState()
@@ -414,12 +436,89 @@ namespace Perretes.UI
 
             if (!lobby.MatchOver.Value)
             {
-                if (victoryPanelObj != null && victoryPanelObj.activeSelf && !localVictoryShown)
-                    victoryPanelObj.SetActive(false);
+                if (onlineVictoryQueued)
+                {
+                    onlineVictoryQueued = false;
+                    ClearVictoryPresentation();
+                }
                 return;
             }
 
-            ShowVictoryPanel(lobby.WinnerSlotIndex.Value, lobby.WinnerName.Value.ToString(), isOnline: true);
+            if (onlineVictoryQueued)
+            {
+                if (victoryPanelObj != null && victoryPanelObj.activeSelf)
+                    RefreshArenaVoteButtonsVisuals(isOnline: true);
+                return;
+            }
+
+            onlineVictoryQueued = true;
+            PresentVictory(lobby.WinnerSlotIndex.Value, lobby.WinnerName.Value.ToString(),
+                (DogCharacterId)lobby.WinnerCharacterId.Value, isOnline: true);
+        }
+
+        private void PresentVictory(int winnerSlot, string winnerName, DogCharacterId character, bool isOnline)
+        {
+            if (winnerSlot <= 0)
+            {
+                ShowVictoryPanel(winnerSlot, winnerName, isOnline);
+                return;
+            }
+
+            if (spectatorBannerObj != null) spectatorBannerObj.SetActive(false);
+            victoryTransition = StartCoroutine(PlayVictoryShowcase(winnerSlot, winnerName, character, isOnline));
+        }
+
+        private System.Collections.IEnumerator PlayVictoryShowcase(int winnerSlot, string winnerName,
+            DogCharacterId character, bool isOnline)
+        {
+            var manager = PerretesMatchManager.Instance;
+            var prefab = manager != null ? manager.GetPrefabForCharacter(character) : null;
+            Color accent = SlotColors[Mathf.Clamp(winnerSlot - 1, 0, SlotColors.Length - 1)];
+            relayVictoryDance = isOnline;
+            canChooseVictoryDance = !isOnline || (subscribedLobby != null
+                && subscribedLobby.TryGetLocalPlayer(out var localPlayer) && localPlayer.SlotIndex == winnerSlot);
+            showcase = PerretesVictoryShowcase.Create(transform, prefab, winnerName, accent,
+                canChooseVictoryDance ? winnerSlot : 0);
+            const float duration = PerretesMatchManager.VictoryShowcaseDuration;
+            for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+            {
+                showcase.RenderPose(elapsed, duration);
+                yield return null;
+            }
+            Destroy(showcase.gameObject);
+            showcase = null;
+            canChooseVictoryDance = false;
+            victoryTransition = null;
+            ShowVictoryPanel(winnerSlot, winnerName, isOnline);
+        }
+
+        private void ChooseVictoryDance(byte dance)
+        {
+            // Local input is also the preview for the online winner. The server relays it to spectators.
+            showcase.PlayDance(dance);
+            if (relayVictoryDance && subscribedLobby != null) subscribedLobby.RequestVictoryDance(dance);
+        }
+
+        private void PlayOnlineVictoryDance(byte dance)
+        {
+            if (showcase != null && !canChooseVictoryDance) showcase.PlayDance(dance);
+        }
+
+        private void HandleMatchActiveChanged(bool active)
+        {
+            if (!localVictoryShown) return;
+            localVictoryShown = false;
+            ClearVictoryPresentation();
+        }
+
+        private void ClearVictoryPresentation()
+        {
+            if (victoryTransition != null) StopCoroutine(victoryTransition);
+            victoryTransition = null;
+            canChooseVictoryDance = false;
+            if (showcase != null) Destroy(showcase.gameObject);
+            showcase = null;
+            if (victoryPanelObj != null) victoryPanelObj.SetActive(false);
         }
 
         private void ShowVictoryPanel(int winnerSlot, string winnerName, bool isOnline)
@@ -562,6 +661,7 @@ namespace Perretes.UI
                 {
                     nextScene = mm.Arenas[localSelectedArenaIdx].SceneName;
                 }
+                ClearVictoryPresentation();
                 localVictoryShown = false;
                 mm.StartNextLocalMatchOnArena(nextScene);
             }

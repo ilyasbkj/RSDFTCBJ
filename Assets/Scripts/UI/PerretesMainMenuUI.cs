@@ -2254,11 +2254,16 @@ namespace Perretes.UI
             }
         }
 
-        private static void FillStatSegments(Image[] bars, int val, Color activeCol)
+        private const int DossierStatOffset = 3;
+
+        private static void FillStatSegments(Image[] bars, int rating, Color activeCol)
         {
-            if (bars == null) return;
+            if (bars == null || bars.Length == 0) return;
+
+            // Give the current roster more room on the visual scale while keeping each rating step distinct.
+            int filledSegments = Mathf.Clamp(rating - DossierStatOffset, 1, bars.Length);
             for (int i = 0; i < bars.Length; i++)
-                if (bars[i] != null) bars[i].color = i < val ? activeCol : new Color(0.22f, 0.22f, 0.34f, 0.55f);
+                if (bars[i] != null) bars[i].color = i < filledSegments ? activeCol : new Color(0.22f, 0.22f, 0.34f, 0.55f);
         }
 
         private static DogCharacterEntry GetFallbackCharacterMetadata(DogCharacterId id)
@@ -2274,7 +2279,7 @@ namespace Perretes.UI
                     ClassDisplayLabel = "TANQUE / SOPORTE",
                     Description = "Relajada, carismática y dura como una roca. Duerme a sus rivales leyendo filosofía a ladridos y se cura caminando.",
                     MovesSummary = "KIT: Mordisco · Leer Libro (Duerme) · Porro en Movimiento",
-                    StatPower = 8, StatSpeed = 6, StatTankiness = 9, MasteryLevel = 15,
+                    StatPower = 8, StatSpeed = 9, StatTankiness = 9, MasteryLevel = 15,
                     ThemeColor = new Color(0.96f, 0.66f, 0.12f, 1f)
                 };
             }

@@ -273,6 +273,9 @@ namespace Perretes.Combat
                 Movement.IsMovementLocked = true;
             }
 
+            if (ability.EffectType == DogAbilityEffectType.InstantSelfHeal && !IsOnlineClientWithoutAuthority())
+                HealthAndStatus?.Heal(ability.HealAmount);
+
             if (ability.CastSound != null && AudioSource != null)
             {
                 AudioSource.PlayOneShot(ability.CastSound);
@@ -386,6 +389,8 @@ namespace Perretes.Combat
 
         private void ExecuteActiveFrameEffect()
         {
+            if (currentAbility.EffectType == DogAbilityEffectType.InstantSelfHeal) return;
+
             if (currentAbility.EffectType == DogAbilityEffectType.SelfHeal)
             {
                 if (!singleTriggerApplied)
@@ -919,7 +924,8 @@ namespace Perretes.Combat
         {
             if (!DrawHitboxGizmos) return;
             DogAbilitySO preview = currentAbility != null ? currentAbility : GetAbility(DogAbilitySlot.BasicAttack);
-            if (preview == null || preview.EffectType == DogAbilityEffectType.SelfHeal) return;
+            if (preview == null || preview.EffectType == DogAbilityEffectType.SelfHeal ||
+                preview.EffectType == DogAbilityEffectType.InstantSelfHeal) return;
 
             Gizmos.color = currentPhase == CombatActionPhase.Active
                 ? new Color(1f, 0.2f, 0.2f, 0.45f)

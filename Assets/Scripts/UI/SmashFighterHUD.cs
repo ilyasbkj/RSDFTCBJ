@@ -1040,7 +1040,10 @@ namespace Perretes.UI
                 if (c.HealthFill != null)
                 {
                     c.HealthFill.rectTransform.anchorMax = new Vector2(hpNorm, 1f);
-                    if (hpNorm > 0.5f)
+                    var insulin = c.Target.GetComponent<SuneoInsulinSpecialAbility>();
+                    if (insulin != null && insulin.IsBoosted)
+                        c.HealthFill.color = Perretes.VFX.SuneoBoostAura.Yellow;
+                    else if (hpNorm > 0.5f)
                         c.HealthFill.color = Color.Lerp(new Color(0.98f, 0.78f, 0.16f), new Color(0.16f, 0.90f, 0.46f), (hpNorm - 0.5f) * 2f);
                     else
                         c.HealthFill.color = Color.Lerp(ColRageRed, new Color(0.98f, 0.78f, 0.16f), hpNorm * 2f);

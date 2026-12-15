@@ -198,6 +198,9 @@ namespace Perretes.Networking
             OnLobbyStateChanged?.Invoke();
         }
 
+        public event Action<byte> OnVictoryDance;
+        private double victoryDanceDeadline;
+
         public void ServerAnnounceMatchVictory(int winnerSlot, string winnerDisplayName, DogCharacterId winnerChar)
         {
             if (!IsServer || !IsSpawned) return;
@@ -219,6 +222,7 @@ namespace Perretes.Networking
             WinnerSlotIndex.Value = winnerSlot;
             WinnerName.Value = string.IsNullOrWhiteSpace(winnerDisplayName) ? "EMPATE" : winnerDisplayName;
             WinnerCharacterId.Value = (byte)winnerChar;
+            victoryDanceDeadline = Time.realtimeSinceStartupAsDouble + PerretesMatchManager.VictoryShowcaseDuration;
             MatchOver.Value = true;
         }
 
@@ -328,6 +332,33 @@ namespace Perretes.Networking
         {
             if (!IsSpawned || MatchLaunching.Value) return;
             SetMyCharacterServerRpc((byte)characterId);
+        }
+
+        public void RequestVictoryDance(byte dance)
+        {
+            if (IsSpawned && MatchOver.Value && dance >= 1 && dance <= 3)
+                RequestVictoryDanceRpc(dance);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestVictoryDanceRpc(byte dance, RpcParams rpcParams = default)
+        {
+            if (!MatchOver.Value || WinnerSlotIndex.Value <= 0 || dance < 1 || dance > 3
+                || Players == null || Time.realtimeSinceStartupAsDouble > victoryDanceDeadline) return;
+
+            ulong sender = rpcParams.Receive.SenderClientId;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i].ClientId != sender || Players[i].SlotIndex != WinnerSlotIndex.Value) continue;
+                ShowVictoryDanceRpc(dance);
+                return;
+            }
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        private void ShowVictoryDanceRpc(byte dance)
+        {
+            OnVictoryDance?.Invoke(dance);
         }
 
         public void RequestVoteArena(int arenaIndex)

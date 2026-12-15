@@ -1194,7 +1194,7 @@ namespace Perretes.EditorTools
                     ClassDisplayLabel = "TANQUE / SOPORTE",
                     Description = "Relajada, carismática y dura como una roca. Duerme a sus rivales leyendo filosofía a ladridos y se cura caminando.",
                     MovesSummary = "KIT: Mordisco · Leer Libro (Duerme) · Porro en Movimiento",
-                    StatPower = 8, StatSpeed = 6, StatTankiness = 9, MasteryLevel = 15,
+                    StatPower = 8, StatSpeed = 9, StatTankiness = 9, MasteryLevel = 15,
                     ThemeColor = new Color(0.96f, 0.66f, 0.12f, 1f),
                     SecondaryColor = new Color(0.00f, 0.84f, 1.00f, 1f),
                     FighterPrefab = lolaPrefab

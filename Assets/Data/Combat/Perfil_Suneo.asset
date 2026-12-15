@@ -15,8 +15,8 @@ MonoBehaviour:
   FighterName: Suneo
   PlayerAccentColor: {r: 0.95, g: 0.72, b: 0.16, a: 1}
   Portrait: {fileID: 0}
-  MaxHealth: 100
+  MaxHealth: 125
   KnockbackResistance: 1
-  BasicAttack: {fileID: 11400000, guid: 9a200374df26f4b4ba2d2776777f5f30, type: 2}
+  BasicAttack: {fileID: 11400000, guid: ec7f34f46bd64ca4837445a6313c5403, type: 2}
   SpecialAbility: {fileID: 11400000, guid: e80b2c56c5eedb64f8e57f11133f3a99, type: 2}
-  HealAbility: {fileID: 0}
+  HealAbility: {fileID: 11400000, guid: 837800cecf1a4c67a0b2f88f0619c517, type: 2}

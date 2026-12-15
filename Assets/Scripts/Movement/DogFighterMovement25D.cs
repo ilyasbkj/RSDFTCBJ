@@ -267,7 +267,7 @@ namespace Perretes.Movement
 
         private void Update()
         {
-            if (IsRemoteNetworkProxy) return;
+            if (IsRemoteNetworkProxy || controller == null || !controller.enabled) return;
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;

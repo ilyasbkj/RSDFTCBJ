@@ -15,7 +15,8 @@ namespace Perretes.Combat
         AreaEffect,      // Efecto en area alrededor o delante (ej. Leer libro + ladrido que duerme al rival)
         SelfHeal,        // Curacion sobre el propio perro (ej. Fumar cigarrillo)
         Projectile,      // Proyectil a distancia con variantes, apuntado direccional y soft-homing (ej. Escuadra/Cartabon/Regla)
-        SelfInvisibility // Invisibilidad temporal (ej. Nordin escondiendose tras su juguetito durante 5s)
+        SelfInvisibility, // Invisibilidad temporal (ej. Nordin escondiendose tras su juguetito durante 5s)
+        InstantSelfHeal // Curacion al activar la habilidad, antes de su animacion
     }
 
     [System.Serializable]
