@@ -144,7 +144,18 @@ namespace Perretes.Combat
 
                     var targetNet = target.GetComponent<DogNetworkFighter>();
                     if (targetNet != null && targetNet.IsSpawned && targetNet.IsServer)
+                    {
                         targetNet.ServerSendKnockbackToOwner(impulse);
+                        targetNet.ServerBroadcastCombatImpact(
+                            owner,
+                            position,
+                            damage,
+                            impulse,
+                            isProjectile: true,
+                            DogStatusType.None,
+                            ExplosionColor,
+                            showComicCallout: false);
+                    }
                 }
             }
             Destroy(gameObject);

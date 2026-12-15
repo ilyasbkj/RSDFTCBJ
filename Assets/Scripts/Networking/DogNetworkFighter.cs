@@ -403,5 +403,79 @@ namespace Perretes.Networking
         {
             Perretes.VFX.DogLootChestHealVfx.SpawnOnEmbeddedOrWorld(transform, chestWorldPos, facingSign, tier, healAmount);
         }
+
+        /// <summary>
+        /// Envia todos los efectos visuales y de sonido de impacto (chispas, onomatopeyas comic, hitlag,
+        /// shake, rayos letales, contador de combos) a todos los Clientes cuando el Servidor registra un golpe.
+        /// </summary>
+        public void ServerBroadcastCombatImpact(
+            GameObject attackerObj,
+            Vector3 impactWorldPos,
+            float damage,
+            Vector2 knockbackWorld,
+            bool isProjectile,
+            DogStatusType appliedStatus,
+            Color attackAccentColor,
+            bool showComicCallout = true)
+        {
+            if (!IsServer || !IsSpawned) return;
+            ulong attackerId = 0;
+            if (attackerObj != null && attackerObj.TryGetComponent<NetworkObject>(out var attNet) && attNet.IsSpawned)
+            {
+                attackerId = attNet.NetworkObjectId;
+            }
+            PlayCombatImpactClientRpc(
+                attackerId,
+                impactWorldPos,
+                damage,
+                knockbackWorld,
+                isProjectile,
+                (byte)appliedStatus,
+                attackAccentColor,
+                showComicCallout);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void PlayCombatImpactClientRpc(
+            ulong attackerNetObjId,
+            Vector3 impactWorldPos,
+            float damage,
+            Vector2 knockbackWorld,
+            bool isProjectile,
+            byte appliedStatusByte,
+            Color attackAccentColor,
+            bool showComicCallout)
+        {
+            GameObject attackerObj = null;
+            var nm = NetworkManager.Singleton;
+            if (attackerNetObjId != 0 && nm != null && nm.SpawnManager != null &&
+                nm.SpawnManager.SpawnedObjects.TryGetValue(attackerNetObjId, out var attNetObj) && attNetObj != null)
+            {
+                attackerObj = attNetObj.gameObject;
+            }
+
+            if (health != null)
+            {
+                var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+                if (feelDir != null)
+                {
+                    feelDir.NotifyCombatImpact(
+                        attackerObj,
+                        health,
+                        impactWorldPos,
+                        damage,
+                        knockbackWorld,
+                        isProjectile,
+                        (DogStatusType)appliedStatusByte,
+                        attackAccentColor,
+                        showComicCallout);
+                }
+            }
+
+            if (isProjectile)
+                Perretes.Audio.PerretesAudioManager.Instance?.PlayProjectileHit();
+            else
+                Perretes.Audio.PerretesAudioManager.Instance?.PlayHitImpact(damage);
+        }
     }
 }

@@ -13,13 +13,16 @@ MonoBehaviour:
   m_Name: Habilidad_CocaColaSuneo
   m_EditorClassIdentifier: 
   AbilityName: Coca-Cola
-  Description: Recupera 25 puntos de vida al usar la habilidad. Suneo se incorpora, bebe y lanza la botella.
+  Description: Recupera 25 puntos de vida al usar la habilidad. Suneo se incorpora,
+    bebe y lanza la botella.
   UiBadgeColor: {r: 0.86, g: 0.18, b: 0.19, a: 1}
   StartupDuration: 0
   ActiveDuration: 2.57
   RecoveryDuration: 0.24
   Cooldown: 6
-  LockMovement: 1
+  LockMovement: 0
+  MaxCharges: 0
+  ChargeRechargeSeconds: 20
   EffectType: 5
   Damage: 0
   HealAmount: 25
@@ -38,6 +41,7 @@ MonoBehaviour:
   InvisibilityDuration: 5
   UseProceduralUniversalBite: 0
   UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
   Clip: {fileID: 0}
   BlendClipWithLocomotion: 0
   BlendInTime: 0.07

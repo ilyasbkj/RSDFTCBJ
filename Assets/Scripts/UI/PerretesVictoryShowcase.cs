@@ -138,8 +138,12 @@ namespace Perretes.UI
 
         private Material MakeMaterial(Color color, float metal, float smooth)
         {
-            var material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit")
+                ?? Shader.Find("Universal Render Pipeline/Simple Lit")
+                ?? Shader.Find("Standard");
+            var material = new Material(shader);
             material.SetColor("_BaseColor", color);
+            material.SetColor("_Color", color);
             material.SetFloat("_Metallic", metal);
             material.SetFloat("_Smoothness", smooth);
             ownedAssets.Add(material);
@@ -283,7 +287,7 @@ namespace Perretes.UI
             copy.localRotation = source.localRotation;
             copy.localScale = source.localScale;
             foreach (Transform child in source)
-                if (child.name != "Blunt" && child.name != "Libro")
+                if (child.name != "Blunt" && child.name != "Libro" && child.name != "Cofre_Nordin" && child.name != "Palmerita_3D")
                     CopyBones(child, copy, map);
             return copy;
         }

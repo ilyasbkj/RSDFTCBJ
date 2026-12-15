@@ -19,17 +19,29 @@ MonoBehaviour:
   StartupDuration: 0.72
   ActiveDuration: 0.73
   RecoveryDuration: 0.75
-  Cooldown: 4.5
+  Cooldown: 7
   LockMovement: 1
+  MaxCharges: 0
+  ChargeRechargeSeconds: 20
   EffectType: 1
   Damage: 6
   HealAmount: 0
   KnockbackForce: {x: 4.5, y: 2.2}
   HitboxLocalOffset: {x: 0, y: 0.45, z: 1.15}
   HitboxRadius: 2.35
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.36, z: 0.55}
+  AimAssistConeDegrees: 28
+  AimAssistInitialStrength: 0.55
+  AimAssistMaxRange: 11
+  ProjectileLifetime: 2.6
+  ProjectileVariants: []
   InflictedStatus: 1
-  StatusDuration: 3
+  StatusDuration: 4.6
+  InvisibilityDuration: 5
   UseProceduralUniversalBite: 0
+  UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
   Clip: {fileID: 7400000, guid: 8744a3f083ab6d0479d69886e44594b9, type: 2}
   BlendClipWithLocomotion: 0
   BlendInTime: 0.07

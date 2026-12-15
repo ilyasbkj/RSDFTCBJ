@@ -20,8 +20,10 @@ MonoBehaviour:
   RecoveryDuration: 0.16
   Cooldown: 0.38
   LockMovement: 0
+  MaxCharges: 0
+  ChargeRechargeSeconds: 20
   EffectType: 0
-  Damage: 12
+  Damage: 20
   HealAmount: 0
   KnockbackForce: {x: 4.6, y: 2.3}
   HitboxLocalOffset: {x: 0, y: 0.45, z: 0.72}
@@ -35,7 +37,10 @@ MonoBehaviour:
   ProjectileVariants: []
   InflictedStatus: 0
   StatusDuration: 0
+  InvisibilityDuration: 5
   UseProceduralUniversalBite: 1
+  UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
   Clip: {fileID: 0}
   BlendClipWithLocomotion: 0
   BlendInTime: 0.07

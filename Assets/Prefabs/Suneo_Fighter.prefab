@@ -453,7 +453,7 @@ MonoBehaviour:
   RigBinder: {fileID: 0}
   VisualRoot: {fileID: 0}
   OpponentTarget: {fileID: 0}
-  WalkSpeed: 3.9
+  WalkSpeed: 4.4
   WalkBackwardSpeed: 2.85
   DashRunSpeed: 6.45
   DashInitialBurst: 7.875

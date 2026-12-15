@@ -184,6 +184,7 @@ namespace Perretes.UI
             {
                 subscribedLobby.OnLobbyStateChanged -= SyncOnlineVictoryPanelState;
                 subscribedLobby.OnVictoryDance -= PlayOnlineVictoryDance;
+                subscribedLobby.OnMatchVictoryAnnounced -= HandleOnlineVictoryAnnounced;
                 subscribedLobby = null;
             }
         }
@@ -238,10 +239,12 @@ namespace Perretes.UI
             {
                 subscribedLobby.OnLobbyStateChanged -= SyncOnlineVictoryPanelState;
                 subscribedLobby.OnVictoryDance -= PlayOnlineVictoryDance;
+                subscribedLobby.OnMatchVictoryAnnounced -= HandleOnlineVictoryAnnounced;
             }
             subscribedLobby = lobby;
             subscribedLobby.OnLobbyStateChanged += SyncOnlineVictoryPanelState;
             subscribedLobby.OnVictoryDance += PlayOnlineVictoryDance;
+            subscribedLobby.OnMatchVictoryAnnounced += HandleOnlineVictoryAnnounced;
         }
 
         private void PickDefaultNextLocalArena()
@@ -605,6 +608,17 @@ namespace Perretes.UI
             PresentVictory(winnerSlot, winnerName, winnerChar, isOnline: false);
         }
 
+        private void HandleOnlineVictoryAnnounced(int winnerSlot, string winnerName, DogCharacterId character)
+        {
+            var mm = PerretesMatchManager.Instance;
+            if (mm == null) return;
+            if (mm.CurrentMode != PerretesGameMode.OnlineHost && mm.CurrentMode != PerretesGameMode.OnlineClient) return;
+            if (onlineVictoryQueued) return;
+
+            onlineVictoryQueued = true;
+            PresentVictory(winnerSlot, winnerName, character, isOnline: true);
+        }
+
         private void SyncOnlineVictoryPanelState()
         {
             var lobby = PerretesOnlineLobbyState.Instance;
@@ -629,8 +643,16 @@ namespace Perretes.UI
                 return;
             }
 
+            // En Clientes, MatchOver puede deserializarse antes que WinnerSlotIndex/WinnerName en el mismo paquete.
+            // Esperar a que lleguen los datos validos (o al RPC atomico AnnounceVictoryClientRpc) para no perder el podio 3D!
+            string wName = lobby.WinnerName.Value.ToString();
+            if (lobby.WinnerSlotIndex.Value <= 0 && string.IsNullOrWhiteSpace(wName))
+            {
+                return;
+            }
+
             onlineVictoryQueued = true;
-            PresentVictory(lobby.WinnerSlotIndex.Value, lobby.WinnerName.Value.ToString(),
+            PresentVictory(lobby.WinnerSlotIndex.Value, wName,
                 (DogCharacterId)lobby.WinnerCharacterId.Value, isOnline: true);
         }
 
@@ -673,7 +695,12 @@ namespace Perretes.UI
             {
                 if (subscribedLobby != null && subscribedLobby.IsSpawned && subscribedLobby.IsServer)
                 {
-                    subscribedLobby.ServerReturnEveryoneToLobby();
+                    // Pequeno margen para que todos los clientes con latencia terminen de ver el podio 3D completo
+                    yield return new WaitForSecondsRealtime(0.35f);
+                    if (subscribedLobby != null && subscribedLobby.IsSpawned && subscribedLobby.IsServer)
+                    {
+                        subscribedLobby.ServerReturnEveryoneToLobby();
+                    }
                 }
             }
             else if (manager != null)

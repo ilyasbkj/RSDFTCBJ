@@ -714,11 +714,20 @@ namespace Perretes.Combat
                     bool isBasicBite = currentSlot == DogAbilitySlot.BasicAttack && currentAbility.EffectType == DogAbilityEffectType.MeleeHit;
                     target.TakeDamage(outgoingDamage, kb, gameObject, isBasicBite);
 
-                    // En Online, enviar el knockback autoritativo al Owner del perro golpeado
+                    // En Online, enviar knockback + todos los efectos visuales/sonoro de impacto a los Clientes
                     var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
                     if (targetNet != null && targetNet.IsServer && targetNet.IsSpawned)
                     {
                         targetNet.ServerSendKnockbackToOwner(kb);
+                        targetNet.ServerBroadcastCombatImpact(
+                            gameObject,
+                            contactPoint,
+                            outgoingDamage,
+                            kb,
+                            isProjectile: false,
+                            currentAbility.InflictedStatus,
+                            hitAccent,
+                            showComicCallout: true);
                     }
 
                     if (currentAbility.InflictedStatus != DogStatusType.None && currentAbility.StatusDuration > 0f)

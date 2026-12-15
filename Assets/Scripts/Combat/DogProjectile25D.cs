@@ -401,6 +401,15 @@ namespace Perretes.Combat
                     if (targetNet != null && targetNet.IsServer && targetNet.IsSpawned)
                     {
                         targetNet.ServerSendKnockbackToOwner(kb);
+                        targetNet.ServerBroadcastCombatImpact(
+                            ownerObj,
+                            transform.position,
+                            damage,
+                            kb,
+                            isProjectile: true,
+                            statusType,
+                            activeTrailColor,
+                            showComicCallout: true);
                     }
 
                     if (statusType != DogStatusType.None && statusDuration > 0f)

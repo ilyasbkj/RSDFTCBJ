@@ -133,6 +133,7 @@ namespace Perretes.Networking
             MatchOver.OnValueChanged += HandleBoolVarChanged;
             WinnerSlotIndex.OnValueChanged += HandleIntVarChanged;
             WinnerName.OnValueChanged += HandleStringVarChanged;
+            WinnerCharacterId.OnValueChanged += HandleByteVarChanged;
             MatchTimeLimitSeconds.OnValueChanged += HandleIntVarChanged;
             MatchRuleMode.OnValueChanged += HandleByteVarChanged;
 
@@ -185,6 +186,7 @@ namespace Perretes.Networking
             MatchOver.OnValueChanged -= HandleBoolVarChanged;
             WinnerSlotIndex.OnValueChanged -= HandleIntVarChanged;
             WinnerName.OnValueChanged -= HandleStringVarChanged;
+            WinnerCharacterId.OnValueChanged -= HandleByteVarChanged;
             MatchTimeLimitSeconds.OnValueChanged -= HandleIntVarChanged;
             MatchRuleMode.OnValueChanged -= HandleByteVarChanged;
 
@@ -249,6 +251,7 @@ namespace Perretes.Networking
         }
 
         public event Action<byte> OnVictoryDance;
+        public event Action<int, string, DogCharacterId> OnMatchVictoryAnnounced;
         private double victoryDanceDeadline;
 
         public void ServerAnnounceMatchVictory(int winnerSlot, string winnerDisplayName, DogCharacterId winnerChar)
@@ -266,14 +269,25 @@ namespace Perretes.Networking
                 }
             }
 
+            string finalName = string.IsNullOrWhiteSpace(winnerDisplayName) ? "EMPATE" : winnerDisplayName;
             ResolvedArenaIndex.Value = -1;
             WasTieAutoResolved.Value = false;
             MatchLaunching.Value = false;
             WinnerSlotIndex.Value = winnerSlot;
-            WinnerName.Value = string.IsNullOrWhiteSpace(winnerDisplayName) ? "EMPATE" : winnerDisplayName;
+            WinnerName.Value = finalName;
             WinnerCharacterId.Value = (byte)winnerChar;
             victoryDanceDeadline = Time.realtimeSinceStartupAsDouble + PerretesMatchManager.VictoryShowcaseDuration;
             MatchOver.Value = true;
+
+            // Enviar los 3 datos juntos en un unico RPC atomico para evitar condiciones de carrera de orden
+            // de NetworkVariables en los Clientes (donde MatchOver llegaba antes que WinnerSlotIndex/WinnerCharacterId).
+            AnnounceVictoryClientRpc(winnerSlot, new FixedString64Bytes(finalName), (byte)winnerChar);
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        private void AnnounceVictoryClientRpc(int winnerSlot, FixedString64Bytes winnerName, byte winnerCharId)
+        {
+            OnMatchVictoryAnnounced?.Invoke(winnerSlot, winnerName.ToString(), (DogCharacterId)winnerCharId);
         }
 
         public void ServerResetForNewArena()
