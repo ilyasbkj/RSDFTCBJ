@@ -86,9 +86,13 @@ namespace Perretes.VFX
         private int lastRenderedSlot = -99;
         private bool lastRenderedDummy;
 
-        // Burbuja de sueno Zzz
+        // Burbuja de sueno Zzz + Estrellas giratorias de Aturdimiento (Stun) + Aura de Furia Canina
         private GameObject sleepBubbleRoot;
         private float sleepZzzEmitTimer;
+        private GameObject stunStarsRoot;
+        private Transform[] stunStarTransforms;
+        private TextMeshPro stunLabelTmp;
+        private float rageAuraTimer;
 
         // Estela de humo Voronoi en lanzamientos fuertes + deteccion de Fast-Fall y Dash/Skid
         private float knockbackTrailWindow;
@@ -99,8 +103,10 @@ namespace Perretes.VFX
         private float skidCooldown;
         private float lastAirborneVelY;
 
-        // Animacion de K.O. saliendo volando de la arena (estilo Super Smash Bros.)
+        // Animacion de K.O. saliendo volando de la arena (estilo Super Smash Bros. + Star-KO)
         private bool isKOFlyingOut;
+        private bool isStarKOFlight;
+        private Vector3 preKOScale = Vector3.one;
         private bool koVisualsHidden;
         private float koFlyElapsed;
         private float koSmokeEmitTimer;
@@ -353,8 +359,10 @@ namespace Perretes.VFX
             // 3. Detectar eventos continuos de movimiento (Dash Burst, Pivot Skid, Fast-Fall Spark, Knockback Smoke)
             UpdateMovementVfxTriggers(dt);
 
-            // 4. Burbuja y Zzz de estado Dormido
+            // 4. Burbuja y Zzz de estado Dormido + Estrellas de Aturdimiento + Aura de Furia Canina / Muerte Subita
             UpdateSleepBubbleVfx(dt);
+            UpdateStunOrbitVfx(dt);
+            UpdateRageAndSuddenDeathAura(dt);
         }
 
         private void LateUpdate()
@@ -486,6 +494,7 @@ namespace Perretes.VFX
             {
                 var dir = SmashVisualFeelDirector.EnsureInstance();
                 if (dir != null) dir.SpawnHealSparkles(transform.position + Vector3.up * 0.45f);
+                DogCartoonPopVfx.SpawnHealCallout(transform.position + Vector3.up * 0.85f, healedAmount);
             }
         }
 
@@ -524,6 +533,8 @@ namespace Perretes.VFX
             if (isKOFlyingOut || koVisualsHidden) return;
 
             isKOFlyingOut = true;
+            isStarKOFlight = Random.value < 0.35f;
+            preKOScale = transform.localScale;
             koFlyElapsed = 0f;
             koSmokeEmitTimer = 0f;
 
@@ -537,18 +548,28 @@ namespace Perretes.VFX
             if (blobShadowRenderer != null) blobShadowRenderer.enabled = false;
             if (badgeRoot != null) badgeRoot.gameObject.SetActive(false);
             if (sleepBubbleRoot != null) sleepBubbleRoot.SetActive(false);
+            if (stunStarsRoot != null) stunStarsRoot.SetActive(false);
 
             Vector2 norm = launchDir2D.sqrMagnitude > 0.001f ? launchDir2D.normalized : new Vector2(0.8f, 0.6f);
             float sx = Mathf.Abs(norm.x) < 0.25f ? (Random.value >= 0.5f ? 0.78f : -0.78f) : norm.x;
             float sy = Mathf.Clamp(norm.y, 0.45f, 0.90f);
             Vector2 finalDir = new Vector2(sx, sy).normalized;
 
-            koFlyVelocity = new Vector3(finalDir.x * 26.5f, finalDir.y * 23.0f, Random.Range(-3.2f, 3.2f));
-            koSpinEulerPerSec = new Vector3(
-                Random.Range(540f, 820f) * (sx >= 0f ? -1f : 1f),
-                Random.Range(260f, 440f),
-                Random.Range(620f, 920f) * (sx >= 0f ? -1f : 1f)
-            );
+            if (isStarKOFlight)
+            {
+                // Star-K.O. estilo Smash Bros: sale volando hacia el fondo del cielo haciendose pequeñito hasta "*PING!*"
+                koFlyVelocity = new Vector3(sx * 4.5f, 11.5f, 18.0f);
+                koSpinEulerPerSec = new Vector3(720f, 960f, 840f);
+            }
+            else
+            {
+                koFlyVelocity = new Vector3(finalDir.x * 26.5f, finalDir.y * 23.0f, Random.Range(-3.2f, 3.2f));
+                koSpinEulerPerSec = new Vector3(
+                    Random.Range(540f, 820f) * (sx >= 0f ? -1f : 1f),
+                    Random.Range(260f, 440f),
+                    Random.Range(620f, 920f) * (sx >= 0f ? -1f : 1f)
+                );
+            }
 
             TriggerHitFlash(new Color(2.5f, 0.45f, 0.45f, 1f), 0.16f);
         }
@@ -558,10 +579,17 @@ namespace Perretes.VFX
             if (dt <= 0f) return;
             koFlyElapsed += dt;
 
-            // Vuelo parabolico acelerado hacia el Blast Zone con giro caricaturesco
+            // Vuelo parabolico acelerado hacia el Blast Zone (o Star-KO hacia el cielo) con giro caricaturesco
             transform.position += koFlyVelocity * dt;
-            koFlyVelocity.y -= 9.5f * dt;
+            koFlyVelocity.y -= (isStarKOFlight ? 4.5f : 9.5f) * dt;
             transform.Rotate(koSpinEulerPerSec * dt, Space.World);
+
+            float koDuration = isStarKOFlight ? 0.85f : 0.62f;
+            if (isStarKOFlight)
+            {
+                float shrink = Mathf.Lerp(1.0f, 0.06f, Mathf.Clamp01(koFlyElapsed / koDuration));
+                transform.localScale = preKOScale * shrink;
+            }
 
             // Estela densa de humo Voronoi mientras sale disparado
             koSmokeEmitTimer -= dt;
@@ -571,21 +599,25 @@ namespace Perretes.VFX
                 var dir = SmashVisualFeelDirector.EnsureInstance();
                 if (dir != null)
                 {
-                    dir.SpawnKnockbackSmokePuff(transform.position + Vector3.up * 0.35f, -koFlyVelocity.normalized * 2.5f, 0.62f);
+                    dir.SpawnKnockbackSmokePuff(transform.position + Vector3.up * 0.35f, -koFlyVelocity.normalized * 2.5f, isStarKOFlight ? 0.38f : 0.62f);
                 }
             }
 
-            // Al salir de la arena (~0.62s), detonar explosion de Blast Zone estilo Smash Bros y ocultar el cuerpo
-            if (koFlyElapsed >= 0.62f)
+            // Al salir de la arena, detonar explosion de Blast Zone + "¡K.O.!" (o "*PING!*" Star-KO) y ocultar el cuerpo
+            if (koFlyElapsed >= koDuration)
             {
                 isKOFlyingOut = false;
                 koVisualsHidden = true;
 
-                var dir = SmashVisualFeelDirector.EnsureInstance();
-                if (dir != null)
+                if (!isStarKOFlight)
                 {
-                    dir.TriggerBlastZoneKOExplosion(transform.position, CurrentSlotColor);
+                    var dir = SmashVisualFeelDirector.EnsureInstance();
+                    if (dir != null)
+                    {
+                        dir.TriggerBlastZoneKOExplosion(transform.position, CurrentSlotColor);
+                    }
                 }
+                DogCartoonPopVfx.SpawnKOBurstCallout(transform.position, CurrentSlotColor, isStarKOFlight);
 
                 SetBodyRenderersEnabled(false);
             }
@@ -594,7 +626,9 @@ namespace Perretes.VFX
         private void RestoreAfterKOFlyOut()
         {
             isKOFlyingOut = false;
+            isStarKOFlight = false;
             koVisualsHidden = false;
+            transform.localScale = preKOScale;
             SetBodyRenderersEnabled(true);
             if (cachedController != null) cachedController.enabled = true;
             if (movement != null) movement.IsMovementLocked = false;
@@ -884,6 +918,111 @@ namespace Perretes.VFX
                 sleepZzzEmitTimer = 0.55f;
                 var dir = SmashVisualFeelDirector.EnsureInstance();
                 if (dir != null) dir.SpawnSleepSparkle(basePos + Vector3.up * 0.15f);
+            }
+        }
+
+        private void EnsureStunOrbitVfx()
+        {
+            if (stunStarsRoot != null) return;
+            stunStarsRoot = new GameObject("VFX_StunStarsCrown");
+            stunStarsRoot.transform.SetParent(transform, false);
+
+            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            if (unlit == null) unlit = Shader.Find("Sprites/Default");
+            var goldMat = new Material(unlit);
+            if (goldMat.HasProperty("_BaseColor")) goldMat.SetColor("_BaseColor", new Color(1.0f, 0.86f, 0.14f, 1f));
+            var magMat = new Material(unlit);
+            if (magMat.HasProperty("_BaseColor")) magMat.SetColor("_BaseColor", new Color(1.0f, 0.14f, 0.90f, 1f));
+
+            stunStarTransforms = new Transform[4];
+            for (int i = 0; i < 4; i++)
+            {
+                var star = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                var col = star.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                star.transform.SetParent(stunStarsRoot.transform, false);
+                star.transform.localScale = new Vector3(0.11f, 0.11f, 0.11f);
+                star.transform.localRotation = Quaternion.Euler(45f, 45f, 0f);
+                var r = star.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = (i % 2 == 0) ? goldMat : magMat;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                stunStarTransforms[i] = star.transform;
+            }
+
+            var lblGo = new GameObject("StunComicLabel", typeof(TextMeshPro));
+            lblGo.transform.SetParent(stunStarsRoot.transform, false);
+            lblGo.transform.localPosition = new Vector3(0f, 0.24f, 0f);
+            stunLabelTmp = lblGo.GetComponent<TextMeshPro>();
+            TMP_FontAsset font = Resources.Load<TMP_FontAsset>("Fonts/Bangers_ES_SDF");
+            if (font != null) stunLabelTmp.font = font;
+            stunLabelTmp.text = "¡ATURDIDO!";
+            stunLabelTmp.fontSize = 2.6f;
+            stunLabelTmp.alignment = TextAlignmentOptions.Center;
+            stunLabelTmp.color = new Color(1.0f, 0.88f, 0.16f, 1f);
+            stunLabelTmp.outlineWidth = 0.28f;
+            stunLabelTmp.outlineColor = new Color32(12, 8, 20, 255);
+            stunLabelTmp.rectTransform.sizeDelta = new Vector2(2.8f, 0.6f);
+            stunLabelTmp.sortingOrder = 30;
+
+            stunStarsRoot.SetActive(false);
+        }
+
+        private void UpdateStunOrbitVfx(float dt)
+        {
+            if (health == null || isShowroomScene) return;
+            bool isStunned = !health.IsKO && health.ActiveStatus == DogStatusType.Stun;
+
+            if (!isStunned)
+            {
+                if (stunStarsRoot != null && stunStarsRoot.activeSelf) stunStarsRoot.SetActive(false);
+                return;
+            }
+
+            EnsureStunOrbitVfx();
+            if (!stunStarsRoot.activeSelf) stunStarsRoot.SetActive(true);
+
+            Transform head = rigBinder != null && rigBinder.Head != null ? rigBinder.Head : transform;
+            Vector3 crownPos = head != transform ? head.position + Vector3.up * 0.34f : transform.position + Vector3.up * 1.08f;
+            stunStarsRoot.transform.position = crownPos;
+            stunStarsRoot.transform.rotation = Quaternion.identity;
+
+            float t = Time.time * 5.2f;
+            if (stunStarTransforms != null)
+            {
+                for (int i = 0; i < stunStarTransforms.Length; i++)
+                {
+                    if (stunStarTransforms[i] == null) continue;
+                    float a = t + (i / (float)stunStarTransforms.Length) * Mathf.PI * 2f;
+                    stunStarTransforms[i].localPosition = new Vector3(Mathf.Cos(a) * 0.32f, Mathf.Sin(a * 2f) * 0.04f, Mathf.Sin(a) * 0.32f);
+                    stunStarTransforms[i].Rotate(new Vector3(180f, 360f, 120f) * dt, Space.Self);
+                }
+            }
+
+            if (stunLabelTmp != null)
+            {
+                Camera cam = Camera.main;
+                if (cam != null) stunLabelTmp.transform.rotation = Quaternion.LookRotation(cam.transform.forward, Vector3.up);
+            }
+        }
+
+        private void UpdateRageAndSuddenDeathAura(float dt)
+        {
+            if (health == null || health.IsKO || health.IsInvisible || health.IsTrainingDummy) return;
+            var mm = Perretes.Networking.PerretesMatchManager.Instance;
+            bool suddenDeath = mm != null && mm.IsSuddenDeathActive;
+            bool lowHpRage = health.HealthNormalized <= 0.30f;
+            if (!suddenDeath && !lowHpRage) return;
+
+            rageAuraTimer -= dt;
+            if (rageAuraTimer <= 0f)
+            {
+                rageAuraTimer = suddenDeath ? 0.14f : 0.22f;
+                Vector3 pos = transform.position + new Vector3(Random.Range(-0.32f, 0.32f), Random.Range(0.15f, 0.55f), Random.Range(-0.18f, 0.18f));
+                Color flameCol = suddenDeath ? new Color(1.0f, 0.12f, 0.24f, 1f) : new Color(1.0f, 0.56f, 0.10f, 1f);
+                DogCartoonPopVfx.SpawnRageFlamePuff(pos, flameCol);
             }
         }
 

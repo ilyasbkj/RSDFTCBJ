@@ -267,7 +267,9 @@ namespace Perretes.Movement
 
         private void Update()
         {
-            if (IsRemoteNetworkProxy || controller == null || !controller.enabled) return;
+            if (IsRemoteNetworkProxy) return;
+            // Si el CharacterController esta desactivado (ej. durante el vuelo de K.O. estilo Smash Bros.), no pisar su vuelo ni rotacion!
+            if (controller == null || !controller.enabled) return;
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;

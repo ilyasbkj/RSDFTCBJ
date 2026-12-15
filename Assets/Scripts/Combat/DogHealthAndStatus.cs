@@ -169,19 +169,25 @@ namespace Perretes.Combat
                 movement.ApplyExternalImpulse(knockbackWorld / resist);
             }
 
-            OnDamaged?.Invoke(this, amount);
-            OnAnyFighterDamaged?.Invoke(this, attacker, amount);
-            OnHealthChanged?.Invoke(this);
-
+            bool justKO = false;
             if (currentHealth <= 0f)
             {
                 isKO = true;
+                justKO = true;
                 if (invisibilityRemainingTime > 0f)
                 {
                     invisibilityRemainingTime = 0f;
                     OnInvisibilityChanged?.Invoke(this, false, 0f);
                 }
                 koTimer = DummyKORespawnDelay;
+            }
+
+            OnDamaged?.Invoke(this, amount);
+            OnAnyFighterDamaged?.Invoke(this, attacker, amount);
+            OnHealthChanged?.Invoke(this);
+
+            if (justKO)
+            {
                 OnKO?.Invoke(this);
                 Perretes.Audio.PerretesAudioManager.Instance?.PlayKO();
             }
