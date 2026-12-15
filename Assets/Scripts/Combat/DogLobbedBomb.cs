@@ -11,6 +11,9 @@ namespace Perretes.Combat
         private const float ContactRadius = 0.14f;
         private const float Gravity = 12f;
         private const float NominalFlight = 0.90f;
+        private const float MinimumAssistedFlight = 0.30f;
+        private const float MaximumAssistedFlight = 0.82f;
+        private const float ExtraLiftLimit = 0.55f;
         private static readonly Color ExplosionColor = new Color(1f, 0.53f, 0.10f);
 
         private readonly RaycastHit[] sweepHits = new RaycastHit[24];
@@ -24,7 +27,8 @@ namespace Perretes.Combat
         private bool detonated;
 
         internal static void Launch(GameObject owner, DogHealthAndStatus ownerHealth, GameObject prefab,
-            Vector3 origin, int facing, float range, float damage, float blastRadius, Vector2 knockback)
+            Vector3 origin, int facing, float range, float damage, float blastRadius, Vector2 knockback,
+            Vector3? aimPoint)
         {
             var bomb = new GameObject("Samuelete_Bomba").AddComponent<DogLobbedBomb>();
             bomb.transform.position = origin;
@@ -38,6 +42,16 @@ namespace Perretes.Combat
             bomb.velocityX = (facing < 0 ? -1f : 1f) * range / NominalFlight;
             float floorOffset = origin.y - owner.transform.position.y;
             bomb.velocityY = 0.5f * Gravity * NominalFlight - (floorOffset - ContactRadius) / NominalFlight;
+            if (aimPoint.HasValue)
+            {
+                // Sample the target at release so a rival can dodge the resulting arc.
+                Vector3 displacement = aimPoint.Value - origin;
+                float flight = Mathf.Lerp(MinimumAssistedFlight, MaximumAssistedFlight,
+                    Mathf.Abs(displacement.x) / range);
+                bomb.velocityX = displacement.x / flight;
+                bomb.velocityY = Mathf.Min(displacement.y / flight + 0.5f * Gravity * flight,
+                    bomb.velocityY + ExtraLiftLimit);
+            }
             if (prefab != null)
                 bomb.visual = Instantiate(prefab, bomb.transform).transform;
 

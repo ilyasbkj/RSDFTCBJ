@@ -694,7 +694,13 @@ namespace Perretes.Combat
                         : (currentAbility.InflictedStatus == DogStatusType.Sleep
                             ? new Color(0.88f, 0.55f, 1.0f, 1f)
                             : new Color(1.0f, 0.72f, 0.20f, 1f));
-                    float outgoingDamage = currentAbility.Damage * GetOutgoingDamageMultiplier();
+                    float baseDamage = currentAbility.Damage;
+                    if (currentSlot == DogAbilitySlot.BasicAttack && currentAbility.BasicDamageAgainstOwnBurn > 0f &&
+                        target.IsBurningFrom(gameObject))
+                    {
+                        baseDamage = currentAbility.BasicDamageAgainstOwnBurn;
+                    }
+                    float outgoingDamage = baseDamage * GetOutgoingDamageMultiplier();
 
                     var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
                     if (feelDir != null)
@@ -981,9 +987,13 @@ namespace Perretes.Combat
             Vector3 offset = ability.ProjectileSpawnLocalOffset;
             Vector3 origin = new Vector3(transform.position.x + facing * offset.z,
                 transform.position.y + offset.y, plane);
+            float range = Mathf.Max(0.5f, stageWidth * 0.25f - offset.z);
+            var target = FindBestTargetInAimCone(origin, new Vector2(facing, 0f),
+                ability.AimAssistConeDegrees, range, visibleOnly: true);
+            Vector3? aimPoint = target != null ? AimCenter(target) : null;
             DogLobbedBomb.Launch(gameObject, HealthAndStatus, variant.ProjectilePrefab, origin, facing,
-                Mathf.Max(0.5f, stageWidth * 0.25f - offset.z), ability.Damage * GetOutgoingDamageMultiplier(),
-                ability.HitboxRadius, ability.KnockbackForce);
+                range, ability.Damage * GetOutgoingDamageMultiplier(), ability.HitboxRadius, ability.KnockbackForce,
+                aimPoint);
         }
 
         private void FireProjectileVariant(DogAbilitySO ability)
@@ -1021,7 +1031,7 @@ namespace Perretes.Combat
             Vector2 launchDir = aimDir;
             if (assistedTarget != null && ability.AimAssistInitialStrength > 0.001f)
             {
-                Vector3 targetCenter = assistedTarget.transform.position + Vector3.up * 0.42f;
+                Vector3 targetCenter = AimCenter(assistedTarget);
                 Vector2 toTarget = new Vector2(targetCenter.x - spawnPos.x, targetCenter.y - spawnPos.y).normalized;
                 float deltaAngle = Vector2.SignedAngle(aimDir, toTarget);
                 float assistedStep = deltaAngle * ability.AimAssistInitialStrength;
@@ -1152,7 +1162,11 @@ namespace Perretes.Combat
             return Mathf.Clamp(v, -1f, 1f);
         }
 
-        private DogHealthAndStatus FindBestTargetInAimCone(Vector3 origin, Vector2 aimDir, float maxConeDeg, float maxRange)
+        private static Vector3 AimCenter(DogHealthAndStatus target) =>
+            target.transform.position + Vector3.up * 0.42f;
+
+        private DogHealthAndStatus FindBestTargetInAimCone(Vector3 origin, Vector2 aimDir, float maxConeDeg,
+            float maxRange, bool visibleOnly = false)
         {
             if (maxConeDeg <= 0.1f || maxRange <= 0.1f) return null;
 
@@ -1163,9 +1177,10 @@ namespace Perretes.Combat
             for (int i = 0; i < allFighters.Length; i++)
             {
                 DogHealthAndStatus candidate = allFighters[i];
-                if (candidate == null || candidate == HealthAndStatus || candidate.IsKO) continue;
+                if (candidate == null || candidate == HealthAndStatus || candidate.IsKO ||
+                    (visibleOnly && candidate.IsInvisible)) continue;
 
-                Vector3 targetCenter = candidate.transform.position + Vector3.up * 0.42f;
+                Vector3 targetCenter = AimCenter(candidate);
                 Vector2 toTarget = new Vector2(targetCenter.x - origin.x, targetCenter.y - origin.y);
                 float dist = toTarget.magnitude;
                 if (dist < 0.25f || dist > maxRange) continue;

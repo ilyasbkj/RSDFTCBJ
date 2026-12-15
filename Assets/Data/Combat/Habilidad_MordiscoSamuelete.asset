@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Habilidad_MordiscoSamuelete
   m_EditorClassIdentifier: 
   AbilityName: Mordisco
-  Description: Ataque rapido cuerpo a cuerpo con empuje moderado.
+  Description: Hace 10 de dano. Hace 18 si el rival sigue quemado por una bomba de Samuelete.
   UiBadgeColor: {r: 0.95, g: 0.45, b: 0.16, a: 1}
   StartupDuration: 0.09
   ActiveDuration: 0.13
@@ -22,6 +22,7 @@ MonoBehaviour:
   LockMovement: 0
   EffectType: 0
   Damage: 10
+  BasicDamageAgainstOwnBurn: 18
   HealAmount: 0
   KnockbackForce: {x: 4.6, y: 2.3}
   HitboxLocalOffset: {x: 0, y: 0.45, z: 0.72}
