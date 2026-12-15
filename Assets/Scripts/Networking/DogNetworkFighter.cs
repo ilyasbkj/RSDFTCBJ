@@ -40,6 +40,8 @@ namespace Perretes.Networking
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<float> netInvisibleTime = new NetworkVariable<float>(
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> netBurning = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<bool> netIsKO = new NetworkVariable<bool>(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<Vector2> netKODir = new NetworkVariable<Vector2>(
@@ -83,6 +85,8 @@ namespace Perretes.Networking
                     netMaxHealth.Value = health.MaxHealth;
                     netHealth.Value = health.CurrentHealth;
                     netInvisibleTime.Value = health.InvisibilityRemainingTime;
+                    netBurning.Value = health.IsBurning;
+                    health.OnBurnChanged += PushBurnToNetwork;
                     health.OnHealthChanged += PushServerHealthToNetwork;
                     health.OnStatusChanged += PushServerStatusToNetwork;
                     health.OnInvisibilityChanged += PushServerInvisibilityToNetwork;
@@ -103,6 +107,8 @@ namespace Perretes.Networking
                         if (health != null) health.SetLastKnockbackDir(dir);
                     };
                     PullHealthFromNetwork();
+                    netBurning.OnValueChanged += PullBurnFromNetwork;
+                    health.SyncBurnFromServer(netBurning.Value);
                     if (netInvisibleTime.Value > 0f) health.SyncInvisibilityFromServer(netInvisibleTime.Value);
                 }
             }
@@ -128,6 +134,7 @@ namespace Perretes.Networking
         {
             if (health != null && IsServer)
             {
+                health.OnBurnChanged -= PushBurnToNetwork;
                 health.OnHealthChanged -= PushServerHealthToNetwork;
                 health.OnStatusChanged -= PushServerStatusToNetwork;
                 health.OnInvisibilityChanged -= PushServerInvisibilityToNetwork;
@@ -137,6 +144,8 @@ namespace Perretes.Networking
             {
                 combat.OnAbilityTriggered -= HandleLocalOwnerAbilityTriggered;
             }
+            netBurning.OnValueChanged -= PullBurnFromNetwork;
+            if (!IsServer && health != null) health.SyncBurnFromServer(false);
             base.OnNetworkDespawn();
         }
 
@@ -181,6 +190,16 @@ namespace Perretes.Networking
                     Time.deltaTime
                 );
             }
+        }
+
+        private void PushBurnToNetwork(DogHealthAndStatus fighter, bool burning)
+        {
+            if (IsServer && IsSpawned) netBurning.Value = burning;
+        }
+
+        private void PullBurnFromNetwork(bool previous, bool burning)
+        {
+            if (health != null) health.SyncBurnFromServer(burning);
         }
 
         private void PushServerHealthToNetwork(DogHealthAndStatus h)
@@ -266,6 +285,28 @@ namespace Perretes.Networking
                 netStatusTime.Value,
                 netIsKO.Value
             );
+        }
+
+        internal void ServerShowHealingFlag(Vector3 start, Vector3 landing, float radius)
+        {
+            if (IsServer && IsSpawned) ShowHealingFlagRpc(start, landing, radius);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void ShowHealingFlagRpc(Vector3 start, Vector3 landing, float radius)
+        {
+            if (combat != null) combat.ShowHealingFlag(start, landing, radius);
+        }
+
+        internal void ServerUpdateHealingFlag(int remaining)
+        {
+            if (IsServer && IsSpawned) UpdateHealingFlagRpc(remaining);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void UpdateHealingFlagRpc(int remaining)
+        {
+            if (combat != null) combat.ApplyHealingFlagBites(remaining);
         }
 
         private void HandleLocalOwnerAbilityTriggered(DogAbilitySlot slot)

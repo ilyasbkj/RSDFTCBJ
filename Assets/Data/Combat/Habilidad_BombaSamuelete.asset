@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_BombaSamuelete
+  m_EditorClassIdentifier: 
+  AbilityName: Bomba
+  Description: Lanza una bomba en arco. Su impacto causa 10 de dano y quema durante 5 segundos (2 HP por segundo). Cada carga se recupera en 12,5 segundos.
+  UiBadgeColor: {r: 1, g: 0.51, b: 0.14, a: 1}
+  StartupDuration: 0.12
+  ActiveDuration: 0.08
+  RecoveryDuration: 0.32
+  Cooldown: 0
+  LockMovement: 1
+  MaxCharges: 3
+  ChargeRechargeSeconds: 12.5
+  EffectType: 6
+  Damage: 10
+  HealAmount: 0
+  KnockbackForce: {x: 4.1, y: 2.25}
+  HitboxLocalOffset: {x: 0, y: 100, z: 0}
+  HitboxRadius: 0.82
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.49, z: 0.46}
+  AimAssistConeDegrees: 28
+  AimAssistInitialStrength: 0.55
+  AimAssistMaxRange: 11
+  ProjectileLifetime: 2.6
+  ProjectileVariants:
+  - VariantName: Bomba
+    ProjectilePrefab: {fileID: 8345330482223227478, guid: 185d4541cca56b44882240aca71fadd7, type: 3}
+  InflictedStatus: 0
+  StatusDuration: 0
+  InvisibilityDuration: 5
+  UseProceduralUniversalBite: 0
+  UseNordinToyHideAnimation: 0
+  Clip: {fileID: 0}
+  BlendClipWithLocomotion: 0
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths: []
+  PropSocket: 0
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

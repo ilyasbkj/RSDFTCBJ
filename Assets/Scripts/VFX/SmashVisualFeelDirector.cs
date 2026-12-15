@@ -182,7 +182,7 @@ namespace Perretes.VFX
             Vector2 knockbackWorld,
             bool isProjectile,
             DogStatusType appliedStatus,
-            Color attackAccentColor)
+            Color attackAccentColor, bool showComicCallout = true)
         {
             if (defender == null) return;
 
@@ -195,7 +195,7 @@ namespace Perretes.VFX
 
             // 1. HitMark Estrella HDR + Chispas direccionales + Onomatopeya Comic Pop-Art ("¡ZAS!", "¡GUAU!", "¡CRUNCH!")
             SpawnHitStarburst(impactWorldPos, attackAccentColor, willKO ? 1.55f : (heavyLaunch ? 1.20f : 0.92f));
-            DogCartoonPopVfx.SpawnComicHitCallout(impactWorldPos, damage, appliedStatus, attackAccentColor);
+            if (showComicCallout) DogCartoonPopVfx.SpawnComicHitCallout(impactWorldPos, damage, appliedStatus, attackAccentColor);
 
             // 2. Arco Crescent de Mordisco (en ataques cuerpo a cuerpo) o Chispas Geometricas (en reglas de Dafne / Libro de Lola)
             Vector2 hitDir = knockbackWorld.sqrMagnitude > 0.01f ? knockbackWorld.normalized : Vector2.right;

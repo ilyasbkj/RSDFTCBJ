@@ -52,7 +52,10 @@ namespace Perretes.Combat
         [SerializeField] private string activeAbilityName;
 
         private readonly float[] cooldownTimers = new float[3];
+        private readonly Queue<float>[] chargeRestoreTimes = new Queue<float>[3];
         private readonly HashSet<DogHealthAndStatus> hitTargetsThisCast = new HashSet<DogHealthAndStatus>();
+        private readonly HashSet<DogHealingFlag> flagsHitThisCast = new HashSet<DogHealingFlag>();
+        private DogHealingFlag activeHealingFlag;
 
         private DogAbilitySO currentAbility;
         private DogAbilitySlot currentSlot;
@@ -87,6 +90,40 @@ namespace Perretes.Combat
         }
 
         public float GetCooldownRemaining(DogAbilitySlot slot) => cooldownTimers[(int)slot];
+
+        private Queue<float> GetPendingCharges(DogAbilitySlot slot)
+        {
+            var pending = chargeRestoreTimes[(int)slot];
+            if (pending == null) return null;
+            while (pending.Count > 0 && pending.Peek() <= Time.time) pending.Dequeue();
+            return pending;
+        }
+
+        public int GetAvailableCharges(DogAbilitySlot slot)
+        {
+            var ability = GetAbility(slot);
+            int capacity = ability != null ? ability.MaxCharges : 0;
+            return Mathf.Max(0, capacity - (GetPendingCharges(slot)?.Count ?? 0));
+        }
+
+        public float GetNextChargeRemaining(DogAbilitySlot slot)
+        {
+            var pending = GetPendingCharges(slot);
+            return pending != null && pending.Count > 0 ? Mathf.Max(0f, pending.Peek() - Time.time) : 0f;
+        }
+
+        private void SpendCharge(DogAbilitySlot slot, DogAbilitySO ability)
+        {
+            if (ability.MaxCharges <= 0) return;
+            int index = (int)slot;
+            var pending = GetPendingCharges(slot);
+            if (pending == null)
+            {
+                pending = new Queue<float>(ability.MaxCharges);
+                chargeRestoreTimes[index] = pending;
+            }
+            pending.Enqueue(Time.time + ability.ChargeRechargeSeconds);
+        }
 
         public float GetCooldownNormalized(DogAbilitySlot slot)
         {
@@ -240,6 +277,11 @@ namespace Perretes.Combat
 
         public bool TryStartAbility(DogAbilitySlot slot, bool forceRemote = false)
         {
+            DogAbilitySO ability = GetAbility(slot);
+            if (ability == null) return false;
+            if (ability.MaxCharges > 0 && (GetAvailableCharges(slot) == 0
+                || (forceRemote && currentAbility == ability && currentPhase == CombatActionPhase.Startup))) return false;
+
             if (forceRemote && currentPhase != CombatActionPhase.Ready)
             {
                 FinishCurrentAbility();
@@ -255,9 +297,6 @@ namespace Perretes.Combat
                 return false;
             }
 
-            DogAbilitySO ability = GetAbility(slot);
-            if (ability == null) return false;
-
             currentAbility = ability;
             currentSlot = slot;
             activeAbilityName = ability.AbilityName;
@@ -265,6 +304,7 @@ namespace Perretes.Combat
             phaseElapsed = 0f;
             singleTriggerApplied = false;
             hitTargetsThisCast.Clear();
+            flagsHitThisCast.Clear();
 
             cooldownTimers[(int)slot] = ability.Cooldown;
 
@@ -285,7 +325,7 @@ namespace Perretes.Combat
                 string fName = HealthAndStatus != null ? HealthAndStatus.DisplayName : name;
                 if (ability.EffectType == DogAbilityEffectType.SelfHeal)
                     PerretesAudioManager.Instance.PlaySmokeHeal();
-                else if (ability.EffectType == DogAbilityEffectType.Projectile)
+                else if (ability.EffectType == DogAbilityEffectType.Projectile || ability.EffectType == DogAbilityEffectType.LobbedBomb)
                 {
                     PerretesAudioManager.Instance.PlayDogBark(fName, heavy: false);
                     PerretesAudioManager.Instance.PlayThrowProjectile();
@@ -332,7 +372,8 @@ namespace Perretes.Combat
                     ability.RecoveryDuration
                 );
             }
-            else if (ability.EffectType == DogAbilityEffectType.Projectile && ProceduralAnimator != null)
+            else if ((ability.EffectType == DogAbilityEffectType.Projectile || ability.EffectType == DogAbilityEffectType.LobbedBomb
+                || ability.EffectType == DogAbilityEffectType.HealingFlag) && ProceduralAnimator != null)
             {
                 // Gesto rapido de lanzamiento/ladrido mientras no haya AnimationClip manual
                 ProceduralAnimator.TriggerProceduralBite(0.06f, 0.08f, 0.14f);
@@ -391,6 +432,16 @@ namespace Perretes.Combat
         {
             if (currentAbility.EffectType == DogAbilityEffectType.InstantSelfHeal) return;
 
+            if (currentAbility.EffectType == DogAbilityEffectType.HealingFlag)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    if (!IsOnlineClientWithoutAuthority()) LaunchHealingFlag(currentAbility);
+                }
+                return;
+            }
+
             if (currentAbility.EffectType == DogAbilityEffectType.SelfHeal)
             {
                 if (!singleTriggerApplied)
@@ -406,6 +457,17 @@ namespace Perretes.Combat
                     var smokeCtrl = GetComponent<DogSmokeEffectController>();
                     if (smokeCtrl == null) smokeCtrl = gameObject.AddComponent<DogSmokeEffectController>();
                     smokeCtrl.TriggerSmokeExhale();
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.LobbedBomb)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    SpendCharge(currentSlot, currentAbility);
+                    LaunchBomb(currentAbility);
                 }
                 return;
             }
@@ -459,6 +521,12 @@ namespace Perretes.Combat
             // MeleeHit o AreaEffect: buscar otros DogHealthAndStatus dentro del radio de la hitbox
             Vector3 hitboxCenter = ComputeHitboxWorldCenter(currentAbility);
             float radius = currentAbility.HitboxRadius;
+
+            if (currentSlot == DogAbilitySlot.BasicAttack && currentAbility.EffectType == DogAbilityEffectType.MeleeHit)
+                foreach (var flag in DogHealingFlag.Active)
+                    if (flag != null && flag.IntersectsBite(HealthAndStatus, hitboxCenter, radius)
+                        && flagsHitThisCast.Add(flag))
+                        flag.Bite();
 
             var allFighters = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
             int facing = Movement != null ? Movement.CurrentFacingSign : 1;
@@ -709,6 +777,67 @@ namespace Perretes.Combat
             Destroy(vfx, 2.5f);
         }
 
+        private void LaunchHealingFlag(DogAbilitySO ability)
+        {
+            if (ability.PropPrefab == null || HealthAndStatus == null) return;
+            var stage = Movement != null ? Movement.StageBounds : null;
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+            Vector3 at = transform.position;
+            if (stage != null) at.z = stage.FightPlaneZ;
+            float targetX = at.x + 1.45f * facing;
+            if (stage != null) targetX = stage.ClampFighterX(targetX, 0.20f);
+            if (!DogHealingFlag.TryFindLanding(at, targetX, out var end)
+                && !DogHealingFlag.TryFindLanding(at, at.x, out end))
+            {
+                cooldownTimers[(int)currentSlot] = 0f;
+                return;
+            }
+
+            var mouth = HealthAndStatus.GetSocketTransform(DogSocketSlot.Mouth);
+            Vector3 start = mouth != null && mouth != transform ? mouth.position
+                : at + new Vector3(0.39f * facing, 0.49f, 0f);
+            start.z = at.z;
+            float width = stage != null ? Mathf.Abs(stage.RightWallX - stage.LeftWallX) : 16f;
+            float radius = width * 0.125f;
+            ShowHealingFlag(start, end, radius);
+            GetComponent<Perretes.Networking.DogNetworkFighter>()?.ServerShowHealingFlag(start, end, radius);
+        }
+
+        internal void ShowHealingFlag(Vector3 start, Vector3 landing, float radius)
+        {
+            var ability = GetAbility(DogAbilitySlot.Heal);
+            if (ability == null || ability.EffectType != DogAbilityEffectType.HealingFlag || ability.PropPrefab == null) return;
+            if (activeHealingFlag != null) activeHealingFlag.Retire();
+            activeHealingFlag = DogHealingFlag.Spawn(this, ability.PropPrefab, start, landing, radius,
+                ability.HealAmount, !IsOnlineClientWithoutAuthority());
+        }
+
+        internal void SetHealingFlagBites(int remaining)
+        {
+            ApplyHealingFlagBites(remaining);
+            GetComponent<Perretes.Networking.DogNetworkFighter>()?.ServerUpdateHealingFlag(remaining);
+        }
+
+        internal void ApplyHealingFlagBites(int remaining)
+        {
+            if (activeHealingFlag != null) activeHealingFlag.SetBitesRemaining(remaining);
+        }
+
+        private void LaunchBomb(DogAbilitySO ability)
+        {
+            var variant = SelectProjectileVariant(ability);
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+            var stage = Movement != null ? Movement.StageBounds : null;
+            float stageWidth = stage != null ? Mathf.Abs(stage.RightWallX - stage.LeftWallX) : 17f;
+            float plane = stage != null ? stage.FightPlaneZ : transform.position.z;
+            Vector3 offset = ability.ProjectileSpawnLocalOffset;
+            Vector3 origin = new Vector3(transform.position.x + facing * offset.z,
+                transform.position.y + offset.y, plane);
+            DogLobbedBomb.Launch(gameObject, HealthAndStatus, variant.ProjectilePrefab, origin, facing,
+                Mathf.Max(0.5f, stageWidth * 0.25f - offset.z), ability.Damage * GetOutgoingDamageMultiplier(),
+                ability.HitboxRadius, ability.KnockbackForce);
+        }
+
         private void FireProjectileVariant(DogAbilitySO ability)
         {
             DogProjectileVariant variant = SelectProjectileVariant(ability);
@@ -925,7 +1054,9 @@ namespace Perretes.Combat
             if (!DrawHitboxGizmos) return;
             DogAbilitySO preview = currentAbility != null ? currentAbility : GetAbility(DogAbilitySlot.BasicAttack);
             if (preview == null || preview.EffectType == DogAbilityEffectType.SelfHeal ||
-                preview.EffectType == DogAbilityEffectType.InstantSelfHeal) return;
+                preview.EffectType == DogAbilityEffectType.InstantSelfHeal ||
+                preview.EffectType == DogAbilityEffectType.LobbedBomb ||
+                preview.EffectType == DogAbilityEffectType.HealingFlag) return;
 
             Gizmos.color = currentPhase == CombatActionPhase.Active
                 ? new Color(1f, 0.2f, 0.2f, 0.45f)

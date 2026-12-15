@@ -40,6 +40,12 @@ namespace Perretes.Combat
         private DogRigBinder rigBinder;
         private float timeSinceLastHit;
         private float koTimer;
+        private int burnTicks;
+        private float burnDamagePerTick;
+        private double nextBurnTick;
+        private GameObject burnAttacker;
+        private VFX.DogBurnFlames burnFlames;
+        private bool isBurning;
 
         // Eventos para el HUD estilo Smash Bros y efectos visuales
         public static event Action<DogHealthAndStatus, GameObject, float> OnAnyFighterDamaged;
@@ -49,6 +55,7 @@ namespace Perretes.Combat
         public event Action<DogHealthAndStatus, DogStatusType, float> OnStatusChanged;
         public event Action<DogHealthAndStatus, bool, float> OnInvisibilityChanged;
         public event Action<DogHealthAndStatus> OnKO;
+        public event Action<DogHealthAndStatus, bool> OnBurnChanged;
 
         public string DisplayName => Profile != null && !string.IsNullOrWhiteSpace(Profile.FighterName)
             ? Profile.FighterName
@@ -63,6 +70,7 @@ namespace Perretes.Combat
         public bool IsInvisible => invisibilityRemainingTime > 0f && !isKO;
         public float InvisibilityRemainingTime => invisibilityRemainingTime;
         public bool IsKO => isKO;
+        public bool IsBurning => isBurning && !isKO;
         public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
         public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
 
@@ -86,6 +94,7 @@ namespace Perretes.Combat
             statusRemainingTime = 0f;
             invisibilityRemainingTime = 0f;
             isKO = false;
+            ClearBurn();
             OnHealthChanged?.Invoke(this);
         }
 
@@ -115,6 +124,8 @@ namespace Perretes.Combat
                 }
             }
 
+            UpdateBurn();
+
             // Logica comoda del Maniqui de entrenamiento
             if (IsTrainingDummy)
             {
@@ -139,12 +150,17 @@ namespace Perretes.Combat
 
         public void TakeDamage(float amount, Vector2 knockbackWorld, GameObject attacker = null)
         {
+            ApplyDamage(amount, knockbackWorld, attacker, isPeriodic: false);
+        }
+
+        private void ApplyDamage(float amount, Vector2 knockbackWorld, GameObject attacker, bool isPeriodic)
+        {
             if (isKO || amount < 0f) return;
 
             timeSinceLastHit = 0f;
 
             // Recibir un golpe fuerte despierta al perro si estaba dormido (clasico de Smash / RPG)
-            if (activeStatus == DogStatusType.Sleep && amount > 0.1f)
+            if (!isPeriodic && activeStatus == DogStatusType.Sleep && amount > 0.1f)
             {
                 ClearStatus();
             }
@@ -157,7 +173,7 @@ namespace Perretes.Combat
                 knDir.y = Mathf.Clamp(Mathf.Abs(knDir.y) < 0.35f ? 0.62f : knDir.y, 0.35f, 0.92f);
                 LastKnockbackDir = knDir.normalized;
             }
-            else if (attacker != null)
+            else if (!isPeriodic && attacker != null)
             {
                 float sx = transform.position.x >= attacker.transform.position.x ? 1f : -1f;
                 LastKnockbackDir = new Vector2(sx * 0.80f, 0.60f).normalized;
@@ -174,6 +190,7 @@ namespace Perretes.Combat
             {
                 isKO = true;
                 justKO = true;
+                ClearBurn();
                 if (invisibilityRemainingTime > 0f)
                 {
                     invisibilityRemainingTime = 0f;
@@ -183,7 +200,7 @@ namespace Perretes.Combat
             }
 
             OnDamaged?.Invoke(this, amount);
-            OnAnyFighterDamaged?.Invoke(this, attacker, amount);
+            if (!isPeriodic) OnAnyFighterDamaged?.Invoke(this, attacker, amount);
             OnHealthChanged?.Invoke(this);
 
             if (justKO)
@@ -191,6 +208,54 @@ namespace Perretes.Combat
                 OnKO?.Invoke(this);
                 Perretes.Audio.PerretesAudioManager.Instance?.PlayKO();
             }
+        }
+
+        public void ApplyBurn(int seconds, float damagePerSecond, GameObject attacker)
+        {
+            if (isKO || seconds <= 0 || damagePerSecond <= 0f) return;
+            // A new burn refreshes the same effect instead of stacking several timers.
+            burnTicks = seconds;
+            burnDamagePerTick = damagePerSecond;
+            burnAttacker = attacker;
+            nextBurnTick = Time.timeAsDouble + 1.0;
+            SetBurning(true);
+        }
+
+        private void UpdateBurn()
+        {
+            while (burnTicks > 0 && !isKO && Time.timeAsDouble >= nextBurnTick)
+            {
+                burnTicks--;
+                nextBurnTick += 1.0;
+                ApplyDamage(burnDamagePerTick, Vector2.zero, burnAttacker, isPeriodic: true);
+                if (burnTicks == 0) ClearBurn();
+            }
+        }
+
+        private void ClearBurn()
+        {
+            burnTicks = 0;
+            burnAttacker = null;
+            SetBurning(false);
+        }
+
+        internal void SyncBurnFromServer(bool active) => SetBurning(active && !isKO);
+
+        private void SetBurning(bool active)
+        {
+            if (isBurning == active) return;
+            isBurning = active;
+            if (active)
+            {
+                burnFlames = VFX.DogBurnFlames.Create(this);
+            }
+            else if (burnFlames != null)
+            {
+                burnFlames.gameObject.SetActive(false);
+                Destroy(burnFlames.gameObject);
+                burnFlames = null;
+            }
+            OnBurnChanged?.Invoke(this, active);
         }
 
         public void Heal(float amount)
@@ -254,6 +319,7 @@ namespace Perretes.Combat
                 OnInvisibilityChanged?.Invoke(this, false, 0f);
             }
             ClearStatus();
+            ClearBurn();
             OnHealthChanged?.Invoke(this);
         }
 
@@ -270,6 +336,7 @@ namespace Perretes.Combat
             activeStatus = newStatus;
             statusRemainingTime = newStatusTime;
             isKO = newKO;
+            if (newKO) ClearBurn();
 
             if (tookDamage) OnDamaged?.Invoke(this, delta);
             else if (gotHealed) OnHealed?.Invoke(this, delta);

@@ -16,7 +16,9 @@ namespace Perretes.Combat
         SelfHeal,        // Curacion sobre el propio perro (ej. Fumar cigarrillo)
         Projectile,      // Proyectil a distancia con variantes, apuntado direccional y soft-homing (ej. Escuadra/Cartabon/Regla)
         SelfInvisibility, // Invisibilidad temporal (ej. Nordin escondiendose tras su juguetito durante 5s)
-        InstantSelfHeal // Curacion al activar la habilidad, antes de su animacion
+        InstantSelfHeal, // Curacion al activar la habilidad, antes de su animacion
+        LobbedBomb,
+        HealingFlag
     }
 
     [System.Serializable]
@@ -84,6 +86,8 @@ namespace Perretes.Combat
         [Min(0f)] public float Cooldown = 0.45f;
         [Tooltip("Bloquea el movimiento horizontal/salto del perro mientras ejecuta la habilidad.")]
         public bool LockMovement = true;
+        [Min(0)] public int MaxCharges;
+        [Min(0.1f)] public float ChargeRechargeSeconds = 20f;
 
         [Header("Tipo y Numeros de Combate")]
         public DogAbilityEffectType EffectType = DogAbilityEffectType.MeleeHit;

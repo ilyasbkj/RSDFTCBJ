@@ -1146,9 +1146,26 @@ namespace Perretes.UI
                 {
                     for (int s = 0; s < 3; s++)
                     {
+                        var slot = (DogAbilitySlot)s;
+                        var ability = c.Combat.GetAbility(slot);
+                        bool hasAbility = ability != null;
+                        var chip = c.SkillChipRects[s];
+                        if (chip != null && chip.gameObject.activeSelf != hasAbility)
+                            chip.gameObject.SetActive(hasAbility);
+                        if (!hasAbility) continue;
+
                         float cdNorm = c.Combat.GetCooldownNormalized((DogAbilitySlot)s);
                         float cdRem = c.Combat.GetCooldownRemaining((DogAbilitySlot)s);
                         bool onCd = cdRem > 0.04f;
+                        if (ability.MaxCharges > 0)
+                        {
+                            int count = c.Combat.GetAvailableCharges(slot);
+                            cdRem = c.Combat.GetNextChargeRemaining(slot);
+                            onCd = count == 0 && cdRem > 0f;
+                            cdNorm = onCd ? Mathf.Clamp01(cdRem / ability.ChargeRechargeSeconds) : 0f;
+                            if (c.SkillTitleTmps[s] != null)
+                                c.SkillTitleTmps[s].text = $"{ShortenSkillTitle(ability.AbilityName)} {count}/{ability.MaxCharges}";
+                        }
 
                         if (c.WasOnCooldown[s] && !onCd)
                         {
@@ -1160,12 +1177,13 @@ namespace Perretes.UI
                             c.CooldownFills[s].rectTransform.anchorMax = new Vector2(1f, cdNorm);
 
                         if (c.CooldownTimerTmps[s] != null)
-                            c.CooldownTimerTmps[s].text = onCd ? $"{cdRem:F1}s" : "";
+                            c.CooldownTimerTmps[s].text = cdRem > 0.04f ? $"{cdRem:F1}s" : "";
 
                         if (c.SkillIcons[s] != null)
                         {
                             Color ic = c.SkillIcons[s].color;
-                            ic.a = onCd ? 0.32f : 1.0f;
+                            bool showRechargeTimer = ability.MaxCharges > 0 && cdRem > 0.04f;
+                            ic.a = showRechargeTimer ? 0f : (onCd ? 0.32f : 1f);
                             c.SkillIcons[s].color = ic;
                         }
 

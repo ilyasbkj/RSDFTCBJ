@@ -1,0 +1,7 @@
+fighter,hp,walk,dash,jump,resistance,bite,special,special_cd,heal,heal_cd
+Lola,110,4.8,6.08,1.11,1.1,12,Leer Libro,4.5,Porro,5.5
+Dafne,90,5.2,8.6,2.35,0.85,12,Dibujo Técnico,0.85,Cigarrillo,6
+Modelo_PruebaRig,100,5.2,8.6,2.35,1,12,Error 404: Glitch,9.5,Cigarrillo,6
+Nordin,105,5.2,8.6,2.35,1.05,12,Escondite,9,Cigarrillo,6
+Suneo,125,3.9,6.45,2.35,1,13.2,Insulina,20,Coca-Cola,6
+Samuelete,75,4.68,7.74,2.35,1,10,Bomba,0,Bandera,20

@@ -49791,6 +49791,20 @@ MonoBehaviour:
     ThemeColor: {r: 0.96, g: 0.66, b: 0.12, a: 1}
     SecondaryColor: {r: 0.08, g: 0.84, b: 0.44, a: 1}
     FighterPrefab: {fileID: 5039248115729826882, guid: 31e14e864a7d63f4ea508cad5e0779a1, type: 3}
+  - Id: 13
+    DisplayName: Samuelete
+    BreedLabel: Perro
+    FighterClass: 1
+    ClassDisplayLabel: LUCHADOR
+    Description: "75 HP | 4,68 m/s | 10 de da\xF1o por mordisco."
+    MovesSummary: "KIT: Mordisco \xB7 Bomba \xB7 Bandera"
+    StatPower: 6
+    StatSpeed: 8
+    StatTankiness: 4
+    MasteryLevel: 1
+    ThemeColor: {r: 0.41, g: 0.78, b: 0.45, a: 1}
+    SecondaryColor: {r: 0.72, g: 0.96, b: 0.65, a: 1}
+    FighterPrefab: {fileID: 1876482271703057130, guid: 05df6b03ffa7d984381a189264e70340, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"

@@ -32,6 +32,8 @@ namespace Perretes.VFX
         private float pieceSpread = 1.6f;
         private Transform twinkleCrossA;
         private Transform twinkleCrossB;
+        private LineRenderer bombShockwave;
+        private float bombRadius;
 
         private readonly List<Material> ownedMaterials = new List<Material>();
 
@@ -81,6 +83,42 @@ namespace Perretes.VFX
             fx.pieceSpread = isHeavy ? 1.85f : 1.15f;
             fx.BuildLabel(word, fontSize, col);
             fx.BuildRadialSpeedSparks(sparks, col, accent, isHeavy || isStunOrSleep);
+        }
+
+        public static void SpawnBombBurst(Vector3 position, float radius)
+        {
+            var go = new GameObject("VFX_Samuelete_BombBurst");
+            go.transform.position = position + Vector3.back * 0.28f;
+            var fx = go.AddComponent<DogCartoonPopVfx>();
+            fx.lifetime = 0.72f;
+            fx.riseSpeed = 0f;
+            fx.tiltDeg = -7f;
+            fx.pieceSpread = radius * 1.65f;
+            fx.bombRadius = radius;
+            var amber = new Color(1f, 0.53f, 0.10f);
+            fx.BuildLabel("¡BOOM!", 5.2f, new Color(1f, 0.86f, 0.37f));
+            fx.labelTmp.transform.localPosition = Vector3.up * 0.32f + Vector3.back * 0.08f;
+            fx.BuildRadialSpeedSparks(13, amber, new Color(1f, 0.87f, 0.40f), isSpeedLine: true);
+
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null) return;
+            var ring = new GameObject("Shockwave", typeof(LineRenderer)).GetComponent<LineRenderer>();
+            ring.transform.SetParent(go.transform, false);
+            ring.useWorldSpace = false;
+            ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ring.loop = true;
+            ring.positionCount = 40;
+            ring.widthMultiplier = 0.07f;
+            ring.sharedMaterial = new Material(shader);
+            fx.ownedMaterials.Add(ring.sharedMaterial);
+            for (int i = 0; i < ring.positionCount; i++)
+            {
+                float angle = 2f * Mathf.PI * i / ring.positionCount;
+                ring.SetPosition(i, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f));
+            }
+            ring.transform.localScale = Vector3.one * 0.12f;
+            ring.startColor = ring.endColor = amber;
+            fx.bombShockwave = ring;
         }
 
         public static void SpawnHealCallout(Vector3 worldPos, float amount)
@@ -212,6 +250,15 @@ namespace Perretes.VFX
             float u = Mathf.Clamp01(elapsed / lifetime);
 
             transform.position += Vector3.up * (riseSpeed * (1f - u * 0.65f) * dt);
+
+            if (bombShockwave != null)
+            {
+                float wave = Mathf.Clamp01(elapsed / 0.35f);
+                bombShockwave.transform.localScale = Vector3.one * Mathf.Lerp(0.12f, bombRadius * 1.25f, 1f - (1f - wave) * (1f - wave));
+                bombShockwave.widthMultiplier = Mathf.Lerp(0.085f, 0.016f, wave);
+                bombShockwave.startColor = bombShockwave.endColor = new Color(1f, 0.68f, 0.22f, 1f - wave);
+                if (wave >= 1f) bombShockwave.enabled = false;
+            }
 
             if (labelTmp != null)
             {

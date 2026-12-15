@@ -1,0 +1,193 @@
+if (!Application.isPlaying) return "Start Play Mode and open SampleScene first.";
+var mm = UnityEngine.Object.FindFirstObjectByType<Perretes.Networking.PerretesMatchManager>();
+if (mm == null || mm.Characters.Length != 6) return "Expected the six-character roster.";
+const string arena = "SampleScene";
+if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != arena) return "Open SampleScene in Play Mode first.";
+string output = System.IO.Path.Combine(Application.temporaryCachePath, "balance-perretes");
+System.IO.Directory.CreateDirectory(output);
+var id = System.Array.ConvertAll(mm.Characters, entry => entry.Id);
+var schedule = new System.Collections.Generic.List<int[]>();
+for (int policy = 0; policy < 3; policy++)
+  for (int leg = 0; leg < 2; leg++)
+    for (int a = 0; a < id.Length; a++)
+      for (int b = a; b < id.Length; b++)
+        schedule.Add(new [] { policy, leg, leg == 0 ? a : b, leg == 0 ? b : a });
+var csv = System.IO.Path.Combine(output, "duelos-unity.csv");
+var roster = System.IO.Path.Combine(output, "plantel-unity.csv");
+System.IO.File.WriteAllText(csv, "round,policy,leg,p1,p2,winner,termination,seconds,p1_remaining,p2_remaining,p1_healed,p2_healed,p1_bite,p1_special,p1_heal,p2_bite,p2_special,p2_heal,p1_jumps,p2_jumps,p1_crouches,p2_crouches,p1_sprints,p2_sprints\n");
+System.IO.File.WriteAllText(roster, "fighter,hp,walk,dash,jump,resistance,bite,special,special_cd,heal,heal_cd\n");
+var inv = System.Globalization.CultureInfo.InvariantCulture;
+System.Func<float,string> number = x => x.ToString("0.###",inv);
+foreach (var entry in mm.Characters)
+{
+    var c = entry.FighterPrefab.GetComponent<Perretes.Combat.DogCombatController>();
+    var m = entry.FighterPrefab.GetComponent<Perretes.Movement.DogFighterMovement25D>();
+    var health = entry.FighterPrefab.GetComponent<Perretes.Combat.DogHealthAndStatus>();
+    var attack = c.GetAbility(Perretes.Combat.DogAbilitySlot.BasicAttack);
+    var special = c.GetAbility(Perretes.Combat.DogAbilitySlot.Special);
+    var heal = c.GetAbility(Perretes.Combat.DogAbilitySlot.Heal);
+    System.IO.File.AppendAllText(roster,string.Join(",",new[]{entry.DisplayName,number(health.Profile.MaxHealth),number(m.WalkSpeed),number(m.DashRunSpeed),number(m.JumpHeight),number(health.Profile.KnockbackResistance),number(attack.Damage),special.AbilityName,number(special.Cooldown),heal.AbilityName,number(heal.Cooldown)})+"\n");
+}
+float oldCapture = Time.captureDeltaTime;
+int oldRender = UnityEngine.Rendering.OnDemandRendering.renderFrameInterval;
+int previousLimit = mm.ConfiguredMatchTimeLimitSeconds;
+float oldTimeScale = Time.timeScale;
+Time.captureDeltaTime = 0.032f;
+UnityEngine.Rendering.OnDemandRendering.renderFrameInterval = 10;
+mm.SetConfiguredMatchTimeLimit(32);
+var keyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+var rng=new System.Random(892137);
+var field=typeof(Perretes.Combat.DogCombatController).GetField("activeHealingFlag",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+int index=0, stage=0, winner=-1;
+float roundStart=0f, phaseStart=0f;
+var fighters = new Perretes.Combat.DogCombatController[2];
+var heals=new float[2];
+var casts=new int[2,3];
+var actions=new int[2,3];
+var lastJump=new float[2];
+var nextThink=new float[2];
+var movementKeys=new System.Collections.Generic.List<UnityEngine.InputSystem.Key>[2]{
+    new System.Collections.Generic.List<UnityEngine.InputSystem.Key>(),new System.Collections.Generic.List<UnityEngine.InputSystem.Key>()};
+System.Action<int,string,Perretes.Networking.DogCharacterId> result=(slot,name,character)=>winner=slot;
+mm.OnMatchVictory+=result;
+UnityEditor.EditorApplication.CallbackFunction tick=null;
+System.Action cleanup=()=>{
+    UnityEditor.EditorApplication.update-=tick;
+    if(mm!=null){mm.OnMatchVictory-=result;mm.SetConfiguredMatchTimeLimit(previousLimit);}
+    if(keyboard.added)UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+    Time.captureDeltaTime=oldCapture;
+    Time.timeScale=oldTimeScale;
+    UnityEngine.Rendering.OnDemandRendering.renderFrameInterval=oldRender;
+};
+System.Func<Perretes.Combat.DogCombatController,Transform> flagOf=c=>{
+    var flag=field.GetValue(c) as Component;
+    return flag!=null && flag.gameObject.activeInHierarchy && flag.transform.Find("Cupula_Curativa")!=null ? flag.transform : null;
+};
+System.Action<Perretes.Combat.DogCombatController,Perretes.Combat.DogCombatController,int,int,float> think=(self,foe,p,policy,now)=>{
+    var keys=movementKeys[p];
+    keys.Clear();
+    if(self.HealthAndStatus.IsIncapacitated || foe.HealthAndStatus.IsKO)return;
+    var me=self.transform.position; var them=foe.transform.position;
+    float dx=them.x-me.x;float gap=Mathf.Abs(dx);float height=Mathf.Abs(them.y-me.y);
+    int toward=dx<0?-1:1;
+    var move=self.Movement;
+    var s=Perretes.Combat.DogAbilitySlot.Special;var h=Perretes.Combat.DogAbilitySlot.Heal;var b=Perretes.Combat.DogAbilitySlot.BasicAttack;
+    var special=self.GetAbility(s);var heal=self.GetAbility(h);
+    bool projectile=special.EffectType==Perretes.Combat.DogAbilityEffectType.Projectile;
+    bool bomb=special.EffectType==Perretes.Combat.DogAbilityEffectType.LobbedBomb;
+    bool stealth=special.EffectType==Perretes.Combat.DogAbilityEffectType.SelfInvisibility;
+    bool insulin=self.GetComponent<Perretes.Combat.SuneoInsulinSpecialAbility>()!=null;
+    bool ready=self.CurrentPhase==Perretes.Combat.CombatActionPhase.Ready;
+    bool enemyCasting=foe.CurrentAbility!=null;
+    bool targetVisible=!foe.HealthAndStatus.IsInvisible||gap<0.92f||rng.NextDouble()<0.27;
+    var myFlag=flagOf(self);
+    var enemyFlag=flagOf(foe);
+    float missing=self.HealthAndStatus.MaxHealth-self.HealthAndStatus.CurrentHealth;
+    bool flagHeal=heal.EffectType==Perretes.Combat.DogAbilityEffectType.HealingFlag;
+    bool isHealer=missing>=Mathf.Min(heal.HealAmount,22f);
+    bool useZone=myFlag!=null&&missing>=9f&&(policy==1||policy==2||gap>1.3f);
+    bool contest=enemyFlag!=null&&policy!=0
+        && (policy==2||foe.HealthAndStatus.CurrentHealth<foe.HealthAndStatus.MaxHealth-10f);
+    float goal=projectile&&policy!=0?3.7f:bomb&&policy!=0?2.45f:policy==1?1.18f:0.91f;
+    if ((projectile||bomb)&&policy!=0&&!mm.IsMatchVictoryActive&&mm.MatchTimeRemaining<=0f) goal*=0.86f;
+    float step=(gap>goal+.16f)?toward:(gap<goal-.24f&&goal>1.15f?-toward:0);
+    if(move.CurrentFacingSign!=toward&&gap<1.6f)step=toward;
+    if(isHealer&&!flagHeal&&policy!=0&&self.GetCooldownRemaining(h)<=0.01f&&gap<1.9f)
+        step=-toward;
+    if(useZone)
+    {
+        float toFlag=myFlag.position.x-me.x;
+        if(Mathf.Abs(toFlag)>1.22f)step=Mathf.Sign(toFlag);
+        else if(gap>1.1f)step=0f;
+    }
+    if(contest && !useZone)
+    {
+        float toFlag=enemyFlag.position.x-me.x; float flagGap=Mathf.Abs(toFlag);
+        if(flagGap>0.94f)step=Mathf.Sign(toFlag);else step=0f;
+        if(flagGap<1.6f && move.CurrentFacingSign!=(toFlag<0?-1:1))step=Mathf.Sign(toFlag);
+    }
+    var stageBounds=move.StageBounds;
+    if(stageBounds!=null && ((me.x<stageBounds.LeftWallX+.55f&&step<0f)||(me.x>stageBounds.RightWallX-.55f&&step>0f)))step=0f;
+    if(step!=0)keys.Add(Perretes.Core.PerretesControlBindings.GetKey(p+1,step>0?Perretes.Core.DogControlAction.MoveRight:Perretes.Core.DogControlAction.MoveLeft));
+    if(step!=0&&gap>2.5f&&rng.NextDouble()<(policy==0?.72:.43))
+    {keys.Add(p==0?UnityEngine.InputSystem.Key.LeftShift:UnityEngine.InputSystem.Key.RightShift);actions[p,2]++;}
+    if(now-lastJump[p]>.35f&&((move.IsGrounded&&enemyCasting&&gap<4.2f&&rng.NextDouble()<(policy==2?.20:.085))
+        ||(!move.IsGrounded&&them.y>me.y+.65f&&gap<2.1f&&rng.NextDouble()<.19)))
+    {keys.Add(Perretes.Core.PerretesControlBindings.GetKey(p+1,Perretes.Core.DogControlAction.Jump));lastJump[p]=now;actions[p,0]++;}
+    else if(policy!=0&&enemyCasting&&gap>1.7f&&rng.NextDouble()<.075)
+    {keys.Add(Perretes.Core.PerretesControlBindings.GetKey(p+1,Perretes.Core.DogControlAction.Crouch));actions[p,1]++;}
+    if(!ready)return;
+    bool canHeal=self.GetCooldownRemaining(h)<=.001f&&isHealer&&(flagHeal?myFlag==null:gap>(policy==0?1.30f:1.75f)||foe.HealthAndStatus.IsIncapacitated);
+    bool canSpecial=self.GetCooldownRemaining(s)<=.001f&&
+      (insulin ? (gap>(policy==0?1.45f:2.1f)&&!self.GetComponent<Perretes.Combat.SuneoInsulinSpecialAbility>().IsBoosted) :
+       stealth ? (gap>1.23f&&gap<4.7f&&!self.HealthAndStatus.IsInvisible) :
+       targetVisible&&move.CurrentFacingSign==toward&&height<(bomb?1.05f:1.45f)&&
+       (projectile?gap>.66f&&gap<Mathf.Lerp(4.6f,7f,policy/2f):
+        bomb?gap>.75f&&gap<4.8f&&self.GetAvailableCharges(s)>0:
+        gap>.70f&&gap<special.HitboxRadius+.32f));
+    var hitPos=self.ComputeHitboxWorldCenter(self.GetAbility(b));
+    bool bite=targetVisible&&Vector3.Distance(hitPos,them+Vector3.up*.45f)<.71f;
+    if(contest&&Vector3.Distance(hitPos,enemyFlag.position+Vector3.up*.45f)<.62f)bite=true;
+    if(canHeal && rng.NextDouble()<.79 && self.TryStartAbility(h)){casts[p,2]++;return;}
+    if(canSpecial && (policy!=0||!bite||rng.NextDouble()<.48) && self.TryStartAbility(s)){casts[p,1]++;return;}
+    if(bite&&self.TryStartAbility(b)){casts[p,0]++;return;}
+};
+tick=()=>{
+  try
+  {
+    if(!Application.isPlaying || mm==null||UnityEngine.SceneManagement.SceneManager.GetActiveScene().name!=arena)
+    {cleanup();return;}
+    if(index>=schedule.Count){cleanup();System.IO.File.WriteAllText(System.IO.Path.Combine(output,"completado.txt"),index.ToString());return;}
+    var round=schedule[index];
+    if(stage==0)
+    {
+      winner=-1;heals=new float[2];casts=new int[2,3];actions=new int[2,3];
+      foreach(var keyset in movementKeys)keyset.Clear();
+      UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState());
+      mm.StartLocalTwoPlayerMatch(id[round[2]],id[round[3]],arena);
+      phaseStart=Time.time;stage=1;return;
+    }
+    if(stage==1)
+    {
+      if(Time.time-phaseStart<.33f)return;
+      var hs=UnityEngine.Object.FindObjectsByType<Perretes.Combat.DogHealthAndStatus>(FindObjectsSortMode.None);
+      fighters[0]=fighters[1]=null;
+      foreach(var f in hs)
+      {
+        if(f.name.StartsWith("P1_"))fighters[0]=f.GetComponent<Perretes.Combat.DogCombatController>();
+        if(f.name.StartsWith("P2_"))fighters[1]=f.GetComponent<Perretes.Combat.DogCombatController>();
+      }
+      if(fighters[0]==null||fighters[1]==null)throw new System.Exception("fighters not found: "+index);
+      fighters[0].HealthAndStatus.OnHealed+=(who,hp)=>heals[0]+=hp;
+      fighters[1].HealthAndStatus.OnHealed+=(who,hp)=>heals[1]+=hp;
+      lastJump[0]=lastJump[1]=Time.time;
+      nextThink[0]=nextThink[1]=Time.time;
+      Collider ignore=null;
+      roundStart=Time.time;stage=2;return;
+    }
+    float elapsed=Time.time-roundStart;
+    if(winner>=0||elapsed>=46f)
+    {
+      string end=winner<0?"unresolved":winner==0?"draw":mm.MatchTimeRemaining<=0f?"sudden":"ko";
+      var name1=mm.GetNameForCharacter(id[round[2]]);var name2=mm.GetNameForCharacter(id[round[3]]);
+      var row=new System.Collections.Generic.List<string>{(index+1).ToString(),new[]{"presion","distancia","respuesta"}[round[0]],round[1].ToString(),name1,name2,winner.ToString(),end,number(elapsed),
+        number(fighters[0].HealthAndStatus.CurrentHealth),number(fighters[1].HealthAndStatus.CurrentHealth),number(heals[0]),number(heals[1])};
+      for(int p=0;p<2;p++)for(int a=0;a<3;a++)row.Add(casts[p,a].ToString());
+      for(int a=0;a<3;a++)for(int p=0;p<2;p++)row.Add(actions[p,a].ToString());
+      System.IO.File.AppendAllText(csv,string.Join(",",row)+"\n");
+      index++;stage=0;return;
+    }
+    for(int q=0,order=rng.Next(2);q<2;q++)
+    {
+      int p=(q+order)%2;
+      if(Time.time<nextThink[p])continue;
+      think(fighters[p],fighters[1-p],p,round[0],Time.time);
+      nextThink[p]=Time.time+0.07f+(float)rng.NextDouble()*.068f;
+    }
+    var keys=new System.Collections.Generic.List<UnityEngine.InputSystem.Key>(movementKeys[0]);keys.AddRange(movementKeys[1]);
+    UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState(keys.ToArray()));
+  }
+  catch(System.Exception e){System.IO.File.WriteAllText(System.IO.Path.Combine(output,"error.txt"),e.ToString());cleanup();}
+};
+UnityEditor.EditorApplication.update+=tick;
+return "Scheduled "+schedule.Count+" bouts. Output: "+output;
