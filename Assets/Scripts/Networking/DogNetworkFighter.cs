@@ -318,7 +318,21 @@ namespace Perretes.Networking
         [Rpc(SendTo.Server)]
         private void BroadcastAbilityServerRpc(byte slotByte)
         {
+            if (health != null && health.AreAbilitiesLocked) return;
             PlayRemoteAbilityClientRpc(slotByte);
+        }
+
+        internal void ServerSyncDirectorEffect(float duration, bool runBoost)
+        {
+            if (IsServer && IsSpawned) SyncDirectorEffectRpc(duration, runBoost);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SyncDirectorEffectRpc(float duration, bool runBoost)
+        {
+            if (health == null) return;
+            if (runBoost) health.ApplyDirectorRunBoost(duration);
+            else health.ApplyAbilityLock(duration);
         }
 
         [Rpc(SendTo.NotOwner)]

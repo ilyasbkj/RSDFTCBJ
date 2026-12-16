@@ -15,7 +15,7 @@ MonoBehaviour:
   FighterName: Samuelete
   PlayerAccentColor: {r: 0.24, g: 0.78, b: 0.96, a: 1}
   Portrait: {fileID: 0}
-  MaxHealth: 75
+  MaxHealth: 85
   KnockbackResistance: 1
   BasicAttack: {fileID: 11400000, guid: d118e56eae18456bb7cc97860d865999, type: 2}
   SpecialAbility: {fileID: 11400000, guid: 4fdc7eed0c744805960eb4d5d3a7d8d3, type: 2}

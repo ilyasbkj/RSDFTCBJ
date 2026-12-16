@@ -10,6 +10,7 @@ namespace Perretes.Combat
     {
         private const float ContactRadius = 0.14f;
         private const float Gravity = 12f;
+        private const float FlightSpeedMultiplier = 1.25f;
         private const float NominalFlight = 0.90f;
         private const float MinimumAssistedFlight = 0.30f;
         private const float MaximumAssistedFlight = 0.82f;
@@ -62,8 +63,9 @@ namespace Perretes.Combat
         private void FixedUpdate()
         {
             if (detonated) return;
-            float dt = Time.fixedDeltaTime;
-            elapsed += dt;
+            elapsed += Time.fixedDeltaTime;
+            // Advance the same parabola faster without increasing its horizontal reach.
+            float dt = Time.fixedDeltaTime * FlightSpeedMultiplier;
             Vector3 from = transform.position;
             float x = Mathf.Clamp(from.x + velocityX * dt, origin.x - range, origin.x + range);
             Vector3 to = new Vector3(x, from.y + velocityY * dt - 0.5f * Gravity * dt * dt, origin.z);

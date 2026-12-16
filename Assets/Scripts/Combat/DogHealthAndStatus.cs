@@ -46,6 +46,8 @@ namespace Perretes.Combat
         private GameObject burnAttacker;
         private VFX.DogBurnFlames burnFlames;
         private bool isBurning;
+        private double abilityLockUntil;
+        private double directorRunBoostUntil;
 
         // Eventos para el HUD estilo Smash Bros y efectos visuales
         public static event Action<DogHealthAndStatus, GameObject, float> OnAnyFighterDamaged;
@@ -72,6 +74,25 @@ namespace Perretes.Combat
         public float InvisibilityRemainingTime => invisibilityRemainingTime;
         public bool IsKO => isKO;
         public bool IsBurning => isBurning && !isKO;
+        public float AbilityLockRemaining => isKO ? 0f : Mathf.Max(0f, (float)(abilityLockUntil - Time.timeAsDouble));
+        public bool AreAbilitiesLocked => AbilityLockRemaining > 0f;
+        public float GroundSpeedMultiplier => !isKO && Time.timeAsDouble < directorRunBoostUntil ? 1.15f : 1f;
+
+        internal void ApplyAbilityLock(float duration)
+        {
+            if (!isKO) abilityLockUntil = System.Math.Max(abilityLockUntil, Time.timeAsDouble + duration);
+        }
+
+        internal void ApplyDirectorRunBoost(float duration)
+        {
+            if (!isKO) directorRunBoostUntil = System.Math.Max(directorRunBoostUntil, Time.timeAsDouble + duration);
+        }
+
+        private void ClearDirectorEffects()
+        {
+            abilityLockUntil = 0;
+            directorRunBoostUntil = 0;
+        }
         internal bool IsBurningFrom(GameObject attacker) => IsBurning && attacker != null && burnAttacker == attacker;
         public bool IsIncapacitated => isKO || activeStatus == DogStatusType.Sleep || activeStatus == DogStatusType.Stun;
         public Vector2 LastKnockbackDir { get; private set; } = new Vector2(1f, 0.65f);
@@ -99,6 +120,7 @@ namespace Perretes.Combat
             invisibilityRemainingTime = 0f;
             isKO = false;
             ClearBurn();
+            ClearDirectorEffects();
             OnHealthChanged?.Invoke(this);
         }
 
@@ -200,6 +222,7 @@ namespace Perretes.Combat
                 isKO = true;
                 justKO = true;
                 ClearBurn();
+                ClearDirectorEffects();
                 if (invisibilityRemainingTime > 0f)
                 {
                     invisibilityRemainingTime = 0f;
@@ -333,6 +356,7 @@ namespace Perretes.Combat
             }
             ClearStatus();
             ClearBurn();
+            ClearDirectorEffects();
             OnHealthChanged?.Invoke(this);
         }
 
@@ -349,7 +373,11 @@ namespace Perretes.Combat
             activeStatus = newStatus;
             statusRemainingTime = newStatusTime;
             isKO = newKO;
-            if (newKO) ClearBurn();
+            if (newKO)
+            {
+                ClearBurn();
+                ClearDirectorEffects();
+            }
 
             if (tookDamage) OnDamaged?.Invoke(this, delta);
             else if (gotHealed) OnHealed?.Invoke(this, delta);
