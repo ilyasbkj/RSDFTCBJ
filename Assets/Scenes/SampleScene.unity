@@ -1302,6 +1302,20 @@ MonoBehaviour:
     ThemeColor: {r: 0.41, g: 0.78, b: 0.45, a: 1}
     SecondaryColor: {r: 0.72, g: 0.96, b: 0.65, a: 1}
     FighterPrefab: {fileID: 1876482271703057130, guid: 05df6b03ffa7d984381a189264e70340, type: 3}
+  - Id: 14
+    DisplayName: Director
+    BreedLabel: Licaon
+    FighterClass: 1
+    ClassDisplayLabel: LUCHADOR
+    Description: "110 HP | 5,2 m/s | 15 de dano por mordisco."
+    MovesSummary: "KIT: Mordisco"
+    StatPower: 10
+    StatSpeed: 8
+    StatTankiness: 7
+    MasteryLevel: 1
+    ThemeColor: {r: 0.91, g: 0.65, b: 0.34, a: 1}
+    SecondaryColor: {r: 0.46, g: 0.32, b: 0.20, a: 1}
+    FighterPrefab: {fileID: 2058320468812767839, guid: 5fd0c26cdcc6b8345995678b237af911, type: 3}
   Arenas:
   - SceneName: SampleScene
     DisplayName: "CA\xD1\xD3N DEL DESIERTO"

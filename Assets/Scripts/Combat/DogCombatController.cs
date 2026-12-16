@@ -67,12 +67,15 @@ namespace Perretes.Combat
         // Puente PlayableGraph para reproducir cualquier AnimationClip manual sin AnimatorController
         private Animator cachedAnimator;
         private PlayableGraph clipGraph;
+        private DirectorChalkboardCast chalkboardCast;
+        private DirectorCalculatorCast calculatorCast;
         private bool clipGraphValid;
         private float targetLocomotionWeight = 1f;
         private float currentBlendSpeed = 12f;
 
         public CombatActionPhase CurrentPhase => currentPhase;
         public DogAbilitySO CurrentAbility => currentAbility;
+        internal float ChalkboardBadgeLift => chalkboardCast != null ? chalkboardCast.BadgeLift : 0f;
 
         public DogAbilitySO GetAbility(DogAbilitySlot slot)
         {
@@ -261,6 +264,9 @@ namespace Perretes.Combat
                 return;
             }
 
+            if (HealthAndStatus != null && HealthAndStatus.AreAbilitiesLocked && currentPhase != CombatActionPhase.Ready)
+                CancelCurrentAbility();
+
             UpdateEarFlightShockwaves(dt);
 
             if (currentPhase == CombatActionPhase.Ready)
@@ -358,6 +364,7 @@ namespace Perretes.Combat
 
         public bool TryStartAbility(DogAbilitySlot slot, bool forceRemote = false)
         {
+            if (HealthAndStatus != null && HealthAndStatus.AreAbilitiesLocked) return false;
             DogAbilitySO ability = GetAbility(slot);
             if (ability == null) return false;
             if (ability.MaxCharges > 0 && (GetAvailableCharges(slot) == 0
@@ -444,7 +451,17 @@ namespace Perretes.Combat
                 }
             }
 
-            if (ability.Clip != null)
+            if (ability.EffectType == DogAbilityEffectType.DirectorChalkboard)
+            {
+                chalkboardCast = gameObject.AddComponent<DirectorChalkboardCast>();
+                chalkboardCast.Begin(this, ability);
+            }
+            else if (ability.EffectType == DogAbilityEffectType.DirectorCalculator)
+            {
+                calculatorCast = gameObject.AddComponent<DirectorCalculatorCast>();
+                calculatorCast.Begin(this, ability.StartupDuration);
+            }
+            else if (ability.Clip != null)
             {
                 StartClipPlayable(ability);
             }
@@ -549,6 +566,27 @@ namespace Perretes.Combat
         private void ExecuteActiveFrameEffect()
         {
             if (currentAbility.EffectType == DogAbilityEffectType.InstantSelfHeal) return;
+
+            if (currentAbility.EffectType == DogAbilityEffectType.DirectorCalculator)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    if (calculatorCast != null) calculatorCast.Bite();
+                    if (!IsOnlineClientWithoutAuthority()) HealthAndStatus?.Heal(currentAbility.HealAmount);
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.DirectorChalkboard)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    if (chalkboardCast != null) chalkboardCast.Release(!IsOnlineClientWithoutAuthority());
+                }
+                return;
+            }
 
             if (currentAbility.EffectType == DogAbilityEffectType.HealingFlag)
             {
@@ -816,6 +854,16 @@ namespace Perretes.Combat
 
         private void FinishCurrentAbility()
         {
+            if (calculatorCast != null)
+            {
+                calculatorCast.EndCast();
+                calculatorCast = null;
+            }
+            if (chalkboardCast != null)
+            {
+                chalkboardCast.EndPose();
+                chalkboardCast = null;
+            }
             currentPhase = CombatActionPhase.Ready;
             activeAbilityName = string.Empty;
             float blendOut = currentAbility != null ? currentAbility.BlendOutTime : 0.1f;
@@ -1054,7 +1102,18 @@ namespace Perretes.Combat
             float range = Mathf.Max(0.5f, stageWidth * 0.25f - offset.z);
             var target = FindBestTargetInAimCone(origin, new Vector2(facing, 0f),
                 ability.AimAssistConeDegrees, range, visibleOnly: true);
-            Vector3? aimPoint = target != null ? AimCenter(target) : null;
+            Vector3? aimPoint = null;
+            if (target != null)
+            {
+                Vector3 center = AimCenter(target);
+                var targetMovement = target.GetComponent<DogFighterMovement25D>();
+                float lead = targetMovement != null ? targetMovement.Velocity.x * 0.10f : 0f;
+                float forward = (center.x - origin.x) * facing;
+                float maxLead = Mathf.Min(0.40f, forward * 0.5f);
+                float assistedDistance = Mathf.Min(range, forward + Mathf.Clamp(lead * facing, -maxLead, maxLead));
+                center.x = origin.x + facing * assistedDistance;
+                aimPoint = center;
+            }
             DogLobbedBomb.Launch(gameObject, HealthAndStatus, variant.ProjectilePrefab, origin, facing,
                 range, ability.Damage * GetOutgoingDamageMultiplier(), ability.HitboxRadius, ability.KnockbackForce,
                 aimPoint);

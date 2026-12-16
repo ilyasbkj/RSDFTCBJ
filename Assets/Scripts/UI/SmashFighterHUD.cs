@@ -1167,6 +1167,13 @@ namespace Perretes.UI
                                 c.SkillTitleTmps[s].text = $"{ShortenSkillTitle(ability.AbilityName)} {count}/{ability.MaxCharges}";
                         }
 
+                        float lockRemaining = c.Target.AbilityLockRemaining;
+                        if (lockRemaining > 0f)
+                        {
+                            onCd = true;
+                            cdNorm = 1f;
+                        }
+
                         if (c.WasOnCooldown[s] && !onCd)
                         {
                             c.ReadyPopTimers[s] = 0.22f;
@@ -1177,7 +1184,8 @@ namespace Perretes.UI
                             c.CooldownFills[s].rectTransform.anchorMax = new Vector2(1f, cdNorm);
 
                         if (c.CooldownTimerTmps[s] != null)
-                            c.CooldownTimerTmps[s].text = cdRem > 0.04f ? $"{cdRem:F1}s" : "";
+                            c.CooldownTimerTmps[s].text = lockRemaining > 0f ? $"BLOQ. {Mathf.CeilToInt(lockRemaining)}" :
+                                (cdRem > 0.04f ? $"{cdRem:F1}s" : "");
 
                         if (c.SkillIcons[s] != null)
                         {

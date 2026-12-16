@@ -848,14 +848,14 @@ namespace Perretes.UI
                 }
 
                 if (kb.aKey.wasPressedThisFrame || kb.dKey.wasPressedThisFrame)
-                    SelectCharacterForSlot(1, p1Choice == DogCharacterId.Lola ? DogCharacterId.Dafne : DogCharacterId.Lola);
+                    CycleRosterSelection(1, kb.aKey.wasPressedThisFrame ? -1 : 1);
                 if (kb.fKey.wasPressedThisFrame)
                     ToggleReadySlot(1);
 
                 if (currentFlow != LobbyFlowType.Online)
                 {
                     if (kb.leftArrowKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame)
-                        SelectCharacterForSlot(2, p2Choice == DogCharacterId.Lola ? DogCharacterId.Dafne : DogCharacterId.Lola);
+                        CycleRosterSelection(2, kb.leftArrowKey.wasPressedThisFrame ? -1 : 1);
                     if (kb.jKey.wasPressedThisFrame)
                         ToggleReadySlot(2);
                     if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
@@ -1716,8 +1716,9 @@ namespace Perretes.UI
             for (int i = dock.childCount - 1; i >= 0; i--)
             {
                 Transform ch = dock.GetChild(i);
-                if (ch != null && ch.name.StartsWith("Card_"))
+                if (ch.name.StartsWith("Card_") || ch.name == "RosterScroll" || ch.name == "RosterScrollbar")
                 {
+                    ch.gameObject.SetActive(false);
                     if (Application.isPlaying) Destroy(ch.gameObject);
                     else DestroyImmediate(ch.gameObject);
                 }
@@ -1746,10 +1747,11 @@ namespace Perretes.UI
             int lockedNeeded = Mathf.Max(0, 5 - unlockedList.Count);
             int totalSlots = unlockedList.Count + Mathf.Min(lockedNeeded, lockedTeasers.Length);
 
-            float maxDockWidth = 1140f;
-            float spacing = totalSlots > 1 ? Mathf.Min(228f, maxDockWidth / totalSlots) : 228f;
-            float startX = -700f;
-            float cardScale = totalSlots > 5 ? Mathf.Clamp(spacing / 220f, 0.62f, 1.0f) : 1.0f;
+            const float spacing = 224f;
+            const float visibleWidth = 1140f;
+            float contentWidth = Mathf.Max(visibleWidth, spacing * totalSlots);
+            RectTransform content = BuildRosterScroll(dock, visibleWidth, contentWidth, spacing);
+            float startX = (spacing - contentWidth) * 0.5f;
 
             int idx = 0;
             for (int i = 0; i < unlockedList.Count; i++)
@@ -1761,18 +1763,128 @@ namespace Perretes.UI
                 if (clsUp.Length > 10) clsUp = clsUp.Substring(0, 10);
                 Color col = c.ThemeColor.maxColorComponent > 0.05f ? c.ThemeColor : new Color(0.24f, 0.78f, 0.96f, 1f);
 
-                CreateRosterPortraitCard(dock, startX + spacing * idx, true, c.Id, nUp, bUp, clsUp, $"NV. {Mathf.Max(1, c.MasteryLevel)}", c.FighterClass, col);
-                if (cardScale < 0.99f && rosterCards.Count > 0 && rosterCards[rosterCards.Count - 1].RootObj != null)
-                    rosterCards[rosterCards.Count - 1].RootObj.transform.localScale = Vector3.one * cardScale;
+                CreateRosterPortraitCard(content, startX + spacing * idx, true, c.Id, nUp, bUp, clsUp, $"NV. {Mathf.Max(1, c.MasteryLevel)}", c.FighterClass, col);
                 idx++;
             }
 
             for (int k = 0; k < lockedNeeded && k < lockedTeasers.Length; k++)
             {
                 var lt = lockedTeasers[k];
-                CreateRosterPortraitCard(dock, startX + spacing * idx, false, DogCharacterId.Lola, lt.name, lt.breed, lt.clsLbl, "BLOQ.", lt.cls, new Color(0.24f, 0.27f, 0.38f));
+                CreateRosterPortraitCard(content, startX + spacing * idx, false, DogCharacterId.Lola, lt.name, lt.breed, lt.clsLbl, "BLOQ.", lt.cls, new Color(0.24f, 0.27f, 0.38f));
                 idx++;
             }
+        }
+
+        private static RectTransform BuildRosterScroll(Transform dock, float visibleWidth, float contentWidth, float cardSpacing)
+        {
+            const float leftInset = 118f;
+            var left = new Vector2(0f, 0.5f);
+            var viewport = new GameObject("RosterScroll", typeof(RectTransform), typeof(Image),
+                typeof(RectMask2D), typeof(ScrollRect));
+            viewport.transform.SetParent(dock, false);
+            var viewportRect = viewport.GetComponent<RectTransform>();
+            PlaceAnchored(viewportRect, left, new Vector2(leftInset + visibleWidth * 0.5f, -11f),
+                new Vector2(visibleWidth, 174f));
+            viewport.GetComponent<Image>().color = Color.clear;
+
+            var row = new GameObject("RosterCards", typeof(RectTransform));
+            row.transform.SetParent(viewport.transform, false);
+            var content = row.GetComponent<RectTransform>();
+            content.anchorMin = content.anchorMax = content.pivot = left;
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(contentWidth, 174f);
+
+            var scroll = viewport.GetComponent<ScrollRect>();
+            scroll.viewport = viewportRect;
+            scroll.content = content;
+            scroll.vertical = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 30f;
+            if (contentWidth <= visibleWidth)
+            {
+                scroll.enabled = false;
+                return content;
+            }
+
+            var bar = new GameObject("RosterScrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            bar.transform.SetParent(dock, false);
+            var barRect = bar.GetComponent<RectTransform>();
+            PlaceAnchored(barRect, left, new Vector2(leftInset + visibleWidth * 0.5f, -104f), new Vector2(214f, 18f));
+            bar.GetComponent<Image>().color = Color.clear;
+
+            var rail = new GameObject("Rail", typeof(RectTransform), typeof(Image));
+            rail.transform.SetParent(bar.transform, false);
+            var railRect = rail.GetComponent<RectTransform>();
+            railRect.anchorMin = new Vector2(0f, 0.5f);
+            railRect.anchorMax = new Vector2(1f, 0.5f);
+            railRect.sizeDelta = new Vector2(0f, 4f);
+            var railImage = rail.GetComponent<Image>();
+            railImage.color = new Color(0.39f, 0.30f, 0.26f, 0.8f);
+            railImage.raycastTarget = false;
+
+            var track = new GameObject("SlidingArea", typeof(RectTransform));
+            track.transform.SetParent(bar.transform, false);
+            Stretch(track.GetComponent<RectTransform>(), 0f, 0f);
+            var handle = new GameObject("Handle", typeof(RectTransform));
+            handle.transform.SetParent(track.transform, false);
+            Stretch(handle.GetComponent<RectTransform>(), 0f, 0f);
+            var grip = new GameObject("Grip", typeof(RectTransform), typeof(Image));
+            grip.transform.SetParent(handle.transform, false);
+            var gripRect = grip.GetComponent<RectTransform>();
+            gripRect.anchorMin = new Vector2(0f, 0.5f);
+            gripRect.anchorMax = new Vector2(1f, 0.5f);
+            gripRect.sizeDelta = new Vector2(0f, 8f);
+            var gripImage = grip.GetComponent<Image>();
+            gripImage.sprite = PerretesCartoonUIArt.GetSkewedPillSprite();
+            gripImage.type = Image.Type.Sliced;
+            gripImage.color = new Color(0.86f, 0.66f, 0.37f);
+            gripImage.raycastTarget = false;
+
+            var scrollbar = bar.GetComponent<Scrollbar>();
+            scrollbar.handleRect = handle.GetComponent<RectTransform>();
+            scrollbar.targetGraphic = gripImage;
+            scroll.horizontalScrollbar = scrollbar;
+            scroll.horizontalNormalizedPosition = 0f;
+
+            float step = cardSpacing / (contentWidth - visibleWidth);
+            Button back = CreateRosterScrollArrow(barRect, "<", -126f, scroll, -step);
+            Button next = CreateRosterScrollArrow(barRect, ">", 126f, scroll, step);
+            scroll.onValueChanged.AddListener(position =>
+            {
+                back.interactable = position.x > 0.001f;
+                next.interactable = position.x < 0.999f;
+            });
+            back.interactable = false;
+            return content;
+        }
+
+        private static Button CreateRosterScrollArrow(RectTransform parent, string glyph, float x, ScrollRect scroll, float step)
+        {
+            var button = new GameObject(step < 0f ? "PreviousCards" : "NextCards", typeof(RectTransform), typeof(Image), typeof(Button));
+            button.transform.SetParent(parent, false);
+            PlaceAnchored(button.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f),
+                new Vector2(x, 0f), new Vector2(26f, 18f));
+            button.GetComponent<Image>().color = Color.clear;
+
+            var label = PerretesCartoonUIArt.CreateTMP(button.transform, "Arrow", glyph, 16f,
+                TextAlignmentOptions.Center, ColCream, PerretesCartoonUIArt.HeaderFont);
+            Stretch(label.rectTransform, 0f, 0f);
+            label.raycastTarget = false;
+
+            var control = button.GetComponent<Button>();
+            control.targetGraphic = label;
+            var colors = control.colors;
+            colors.normalColor = new Color(0.84f, 0.72f, 0.55f);
+            colors.highlightedColor = ColSunsetGold;
+            colors.pressedColor = new Color(0.78f, 0.54f, 0.25f);
+            colors.disabledColor = new Color(0.48f, 0.43f, 0.40f, 0.55f);
+            control.colors = colors;
+            control.onClick.AddListener(() =>
+            {
+                scroll.StopMovement();
+                scroll.horizontalNormalizedPosition = Mathf.Clamp01(scroll.horizontalNormalizedPosition + step);
+            });
+            return control;
         }
 
         private void CreateRosterPortraitCard(
@@ -1791,7 +1903,7 @@ namespace Perretes.UI
 
             GameObject root = new GameObject($"Card_{nameUpper}", typeof(RectTransform));
             root.transform.SetParent(parent, false);
-            PlaceAnchored(root.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(offsetX, -15f), new Vector2(204f, 158f));
+            PlaceAnchored(root.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(offsetX, 0f), new Vector2(204f, 158f));
             w.RootObj = root;
 
             // Marcos biselados luminosos 1P (Cyan) y 2P (Coral)
@@ -2143,6 +2255,40 @@ namespace Perretes.UI
         // =====================================================================
         // LOGICA DE SELECCION, ARENAS, AJUSTES Y LANZAMIENTO
         // =====================================================================
+        private void CycleRosterSelection(int slot, int direction)
+        {
+            DogCharacterId current = slot == 1 ? p1Choice : p2Choice;
+            int count = rosterCards.Count;
+            int index = rosterCards.FindIndex(card => card.IsUnlocked && card.CharacterId == current);
+            if (index < 0 && direction < 0) index = count;
+
+            for (int step = 0; step < count; step++)
+            {
+                index = (index + direction + count) % count;
+                var card = rosterCards[index];
+                if (!card.IsUnlocked) continue;
+
+                SelectCharacterForSlot(slot, card.CharacterId);
+                var scroll = card.RootObj.GetComponentInParent<ScrollRect>();
+                if (scroll != null && scroll.enabled)
+                {
+                    var rect = (RectTransform)card.RootObj.transform;
+                    float viewportWidth = scroll.viewport.rect.width;
+                    float travel = scroll.content.rect.width - viewportWidth;
+                    if (travel > 0f)
+                    {
+                        float center = rect.anchoredPosition.x + scroll.content.rect.width * 0.5f;
+                        float halfWidth = rect.rect.width * 0.5f + 7f;
+                        float leftEdge = scroll.horizontalNormalizedPosition * travel;
+                        leftEdge = Mathf.Clamp(leftEdge, center + halfWidth - viewportWidth, center - halfWidth);
+                        scroll.StopMovement();
+                        scroll.horizontalNormalizedPosition = Mathf.Clamp01(leftEdge / travel);
+                    }
+                }
+                return;
+            }
+        }
+
         private void SelectCharacterForSlot(int slot, DogCharacterId id)
         {
             if (slot == 1) { p1Choice = id; p1LockedReady = false; }

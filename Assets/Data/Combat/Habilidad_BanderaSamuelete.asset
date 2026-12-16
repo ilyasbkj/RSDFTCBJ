@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Habilidad_BanderaSamuelete
   m_EditorClassIdentifier: 
   AbilityName: Bandera
-  Description: Planta una ikurrina que cura 8 HP por segundo a Samuelete dentro de la cupula. Tres mordiscos rivales rompen la bandera.
+  Description: Planta una ikurrina que cura 12 HP por segundo a Samuelete dentro de la cupula. Tres mordiscos rivales rompen la bandera.
   UiBadgeColor: {r: 0.21, g: 0.9, b: 0.4, a: 1}
   StartupDuration: 0.17
   ActiveDuration: 0.10
@@ -22,7 +22,7 @@ MonoBehaviour:
   LockMovement: 1
   EffectType: 7
   Damage: 0
-  HealAmount: 8
+  HealAmount: 12
   KnockbackForce: {x: 4.5, y: 2.2}
   HitboxLocalOffset: {x: 0, y: 100, z: 0}
   HitboxRadius: 0.05

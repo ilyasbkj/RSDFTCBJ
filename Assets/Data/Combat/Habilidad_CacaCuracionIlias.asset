@@ -23,7 +23,7 @@ MonoBehaviour:
   LockMovement: 1
   MaxCharges: 0
   ChargeRechargeSeconds: 20
-  EffectType: 10
+  EffectType: 12
   Damage: 3
   BasicDamageAgainstOwnBurn: 0
   HealAmount: 24

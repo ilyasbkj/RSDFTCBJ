@@ -103,6 +103,8 @@ namespace Perretes.Movement
         [SerializeField] private int airJumpsRemaining;
 
         private CharacterController controller;
+        private Perretes.Combat.DogHealthAndStatus health;
+        private float GroundSpeedMultiplier => health != null ? health.GroundSpeedMultiplier : 1f;
         private int baseMaxAirJumps;
         private float currentYaw;
         private float coyoteTimer;
@@ -186,6 +188,7 @@ namespace Perretes.Movement
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
+            health = GetComponent<Perretes.Combat.DogHealthAndStatus>();
             baseMaxAirJumps = Mathf.Max(0, MaxAirJumps);
             if (RigBinder == null)
             {
@@ -459,7 +462,7 @@ namespace Perretes.Movement
                 {
                     if (!isDashing) PerretesAudioManager.Instance?.PlayDash();
                     isDashing = true;
-                    currentVelocity.x = digitalDir * DashInitialBurst;
+                    currentVelocity.x = digitalDir * DashInitialBurst * GroundSpeedMultiplier;
                 }
                 lastTapDir = digitalDir;
                 lastTapTime = Time.time;
@@ -518,7 +521,7 @@ namespace Perretes.Movement
                         ? DashRunSpeed
                         : (movingBackward ? WalkBackwardSpeed : WalkSpeed);
 
-                    float targetVelX = moveX * targetSpeed;
+                    float targetVelX = moveX * targetSpeed * GroundSpeedMultiplier;
                     currentVelocity.x = Mathf.MoveTowards(currentVelocity.x, targetVelX, GroundAcceleration * dt);
                 }
             }

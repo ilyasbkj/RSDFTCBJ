@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_MordiscoDirector
+  m_EditorClassIdentifier: 
+  AbilityName: Mordisco
+  Description: Ataque rapido cuerpo a cuerpo con empuje moderado.
+  UiBadgeColor: {r: 0.95, g: 0.45, b: 0.16, a: 1}
+  StartupDuration: 0.09
+  ActiveDuration: 0.13
+  RecoveryDuration: 0.16
+  Cooldown: 0.38
+  LockMovement: 0
+  MaxCharges: 0
+  ChargeRechargeSeconds: 20
+  EffectType: 0
+  Damage: 15
+  HealAmount: 0
+  KnockbackForce: {x: 4.6, y: 2.3}
+  HitboxLocalOffset: {x: 0, y: 0.45, z: 0.72}
+  HitboxRadius: 0.26
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.36, z: 0.55}
+  AimAssistConeDegrees: 28
+  AimAssistInitialStrength: 0.55
+  AimAssistMaxRange: 11
+  ProjectileLifetime: 2.6
+  ProjectileVariants: []
+  InflictedStatus: 0
+  StatusDuration: 0
+  InvisibilityDuration: 5
+  UseProceduralUniversalBite: 1
+  UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
+  Clip: {fileID: 0}
+  BlendClipWithLocomotion: 0
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths: []
+  PropSocket: 1
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

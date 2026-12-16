@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50e5a7fd88030674abe9b5d0832d01a0, type: 3}
+  m_Name: Perfil_Director
+  m_EditorClassIdentifier: 
+  FighterName: Director
+  PlayerAccentColor: {r: 0.91, g: 0.65, b: 0.34, a: 1}
+  Portrait: {fileID: 0}
+  MaxHealth: 110
+  KnockbackResistance: 1
+  BasicAttackCooldownOverride: 0
+  BasicAttack: {fileID: 11400000, guid: e1d72c0358ad4ef391a8326c3bb9eb8c, type: 2}
+  SpecialAbility: {fileID: 11400000, guid: 6f12f820916e41c189ac9e550285767e, type: 2}
+  HealAbility: {fileID: 11400000, guid: a075a994e9d3401097a4c5994f9e172e, type: 2}
