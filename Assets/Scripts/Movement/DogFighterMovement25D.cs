@@ -131,6 +131,26 @@ namespace Perretes.Movement
         public bool IsCrouching => isCrouching;
         public int AirJumpsRemaining => airJumpsRemaining;
         public int CurrentFacingSign => FacingSign >= 0 ? 1 : -1;
+        public bool IsEarFlying => earFlightRemaining > 0f;
+        public float EarFlightRemaining => Mathf.Max(0f, earFlightRemaining);
+
+        private float earFlightRemaining;
+
+        /// <summary>Activa el modo vuelo con orejas durante duration segundos (Ilyas).</summary>
+        public void StartEarFlight(float duration)
+        {
+            earFlightRemaining = Mathf.Max(earFlightRemaining, Mathf.Max(0.5f, duration));
+            isFastFalling = false;
+            isGrounded = false;
+            wasGroundedLastFrame = false;
+            coyoteTimer = 0f;
+            currentVelocity.y = Mathf.Max(currentVelocity.y, 6.0f);
+        }
+
+        public void StopEarFlight()
+        {
+            earFlightRemaining = 0f;
+        }
 
         /// <summary>Bloquea input de movimiento temporalmente durante habilidades o estados (Dormido/Aturdido).</summary>
         public bool IsMovementLocked { get; set; }
@@ -267,17 +287,23 @@ namespace Perretes.Movement
 
         private void Update()
         {
+            float dt = Time.deltaTime;
+            if (earFlightRemaining > 0f)
+            {
+                earFlightRemaining = Mathf.Max(0f, earFlightRemaining - dt);
+            }
+
             if (IsRemoteNetworkProxy) return;
             // Si el CharacterController esta desactivado (ej. durante el vuelo de K.O. estilo Smash Bros.), no pisar su vuelo ni rotacion!
             if (controller == null || !controller.enabled) return;
 
-            float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
             float moveX = 0f;
             bool downHeld = false;
             bool downPressedThisFrame = false;
             bool jumpPressed = false;
+            bool jumpHeld = false;
             bool jumpReleased = false;
             bool sprintHeld = false;
 
@@ -288,6 +314,7 @@ namespace Perretes.Movement
                     out downHeld,
                     out downPressedThisFrame,
                     out jumpPressed,
+                    out jumpHeld,
                     out jumpReleased,
                     out sprintHeld
                 );
@@ -297,7 +324,7 @@ namespace Perretes.Movement
             UpdateDashTrigger(moveX, sprintHeld);
             UpdateFacingDirection(moveX);
             UpdateHorizontalVelocity(dt, moveX, downHeld);
-            UpdateVerticalVelocity(dt, moveX, jumpPressed, downHeld, downPressedThisFrame, jumpReleased);
+            UpdateVerticalVelocity(dt, moveX, jumpPressed, jumpHeld, downHeld, downPressedThisFrame, jumpReleased);
             MoveIn25DPlane(dt);
             SmoothVisualTurnaround(dt);
         }
@@ -307,6 +334,7 @@ namespace Perretes.Movement
             out bool downHeld,
             out bool downPressedThisFrame,
             out bool jumpPressed,
+            out bool jumpHeld,
             out bool jumpReleased,
             out bool sprintHeld)
         {
@@ -314,6 +342,7 @@ namespace Perretes.Movement
             downHeld = false;
             downPressedThisFrame = false;
             jumpPressed = false;
+            jumpHeld = false;
             jumpReleased = false;
             sprintHeld = false;
 
@@ -335,6 +364,7 @@ namespace Perretes.Movement
                     downHeld |= kb[kDown].isPressed;
                     downPressedThisFrame |= kb[kDown].wasPressedThisFrame;
                     jumpPressed |= kb[kJump].wasPressedThisFrame || (kJump == Key.Space && kb.wKey.wasPressedThisFrame);
+                    jumpHeld |= kb[kJump].isPressed || (kJump == Key.Space && kb.wKey.isPressed);
                     jumpReleased |= kb[kJump].wasReleasedThisFrame || (kJump == Key.Space && kb.wKey.wasReleasedThisFrame);
                     sprintHeld |= kb.leftShiftKey.isPressed;
                 }
@@ -351,6 +381,7 @@ namespace Perretes.Movement
                     downHeld |= kb[kDown2].isPressed;
                     downPressedThisFrame |= kb[kDown2].wasPressedThisFrame;
                     jumpPressed |= kb[kJump2].wasPressedThisFrame || (InputScheme == FighterInputScheme.Player2_Arrows && kb.numpad0Key.wasPressedThisFrame);
+                    jumpHeld |= kb[kJump2].isPressed || (InputScheme == FighterInputScheme.Player2_Arrows && kb.numpad0Key.isPressed);
                     jumpReleased |= kb[kJump2].wasReleasedThisFrame || (InputScheme == FighterInputScheme.Player2_Arrows && kb.numpad0Key.wasReleasedThisFrame);
                     sprintHeld |= kb.rightShiftKey.isPressed;
                 }
@@ -376,6 +407,7 @@ namespace Perretes.Movement
                 downPressedThisFrame |= gp.dpad.down.wasPressedThisFrame;
 
                 jumpPressed |= gp.buttonSouth.wasPressedThisFrame || gp.buttonNorth.wasPressedThisFrame;
+                jumpHeld |= gp.buttonSouth.isPressed || gp.buttonNorth.isPressed || stickY > 0.55f || gp.dpad.up.isPressed;
                 jumpReleased |= gp.buttonSouth.wasReleasedThisFrame || gp.buttonNorth.wasReleasedThisFrame;
 
                 sprintHeld |= gp.rightTrigger.isPressed || gp.leftStickButton.isPressed;
@@ -447,7 +479,7 @@ namespace Perretes.Movement
 
         private void UpdateFacingDirection(float moveX)
         {
-            if (!isGrounded && LockFacingInAir)
+            if (!isGrounded && LockFacingInAir && !IsEarFlying)
             {
                 return;
             }
@@ -492,10 +524,16 @@ namespace Perretes.Movement
             }
             else
             {
-                // Air-drift estilo Super Smash Bros
+                // Air-drift estilo Super Smash Bros (aun mas agil mientras vuela con las orejas!)
+                float maxAirX = IsEarFlying ? AirMaxHorizontalSpeed * 1.25f : AirMaxHorizontalSpeed;
+                float airAccel = IsEarFlying ? AirAcceleration * 1.5f : AirAcceleration;
                 if (Mathf.Abs(moveX) > 0.05f)
                 {
-                    currentVelocity.x = Mathf.MoveTowards(currentVelocity.x, moveX * AirMaxHorizontalSpeed, AirAcceleration * dt);
+                    currentVelocity.x = Mathf.MoveTowards(currentVelocity.x, moveX * maxAirX, airAccel * dt);
+                }
+                else if (IsEarFlying)
+                {
+                    currentVelocity.x = Mathf.MoveTowards(currentVelocity.x, 0f, airAccel * 0.65f * dt);
                 }
             }
         }
@@ -504,10 +542,40 @@ namespace Perretes.Movement
             float dt,
             float moveX,
             bool jumpPressedThisFrame,
+            bool jumpHeld,
             bool downHeld,
             bool downPressedThisFrame,
             bool jumpReleased)
         {
+            // MODO VUELO CON OREJAS (Ilyas): control aereo libre 2.5D con flotacion suave
+            if (IsEarFlying)
+            {
+                isFastFalling = false;
+                float targetVy;
+                if (jumpHeld)
+                {
+                    targetVy = 5.8f;
+                }
+                else if (downHeld)
+                {
+                    targetVy = -6.2f;
+                }
+                else
+                {
+                    // Flotacion suave acompasada con el aleteo de las orejas
+                    targetVy = Mathf.Sin(Time.time * 16f) * 0.75f + 0.15f;
+                }
+
+                float maxCeiling = StageBounds != null ? Mathf.Max(6.5f, StageBounds.CeilingY - 1.2f) : 8.5f;
+                if (transform.position.y >= maxCeiling && targetVy > 0f)
+                {
+                    targetVy = 0f;
+                }
+
+                currentVelocity.y = Mathf.MoveTowards(currentVelocity.y, targetVy, 24f * dt);
+                return;
+            }
+
             // Gravedad base derivada exactamente de JumpHeight y TimeToJumpApex: g = 2*h / t^2, v0 = g * t
             float baseGravity = (2f * JumpHeight) / Mathf.Max(0.05f, TimeToJumpApex * TimeToJumpApex);
             float jumpVelocity = baseGravity * TimeToJumpApex;
@@ -703,6 +771,7 @@ namespace Perretes.Movement
             jumpBufferTimer = 0f;
             airJumpsRemaining = MaxAirJumps;
             IsMovementLocked = false;
+            earFlightRemaining = 0f;
 
             if (controller != null && enableController)
             {

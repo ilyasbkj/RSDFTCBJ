@@ -5732,7 +5732,11 @@ MonoBehaviour:
   Head: {fileID: 5928667105282939186}
   Jaw: {fileID: 5258870629432418958}
   EarL: {fileID: 1762568076815342374}
+  EarMidL: {fileID: 0}
+  EarTipL: {fileID: 0}
   EarR: {fileID: 1290661539360418916}
+  EarMidR: {fileID: 0}
+  EarTipR: {fileID: 0}
   Tail01: {fileID: 7201933798203656689}
   Tail02: {fileID: 6367641742278095382}
   FrontLegL:
@@ -5846,9 +5850,9 @@ MonoBehaviour:
   RigBinder: {fileID: 0}
   ModelScaleTarget: {fileID: 0}
   LocomotionWeight: 1
-  CartoonExaggeration: 2
+  CartoonExaggeration: 1.8
   MaxSquashStretch: 0.26
-  LegSpeedMultiplier: 1.499
+  LegSpeedMultiplier: 0.4084912
   WalkCyclesPerSecond: 1.95
   DashCyclesPerSecond: 3.15
   WalkStepReach: 0.16
@@ -5881,6 +5885,7 @@ MonoBehaviour:
   currentHealth: 100
   activeStatus: 0
   statusRemainingTime: 0
+  invisibilityRemainingTime: 0
   isKO: 0
 --- !u!114 &622903690751006376
 MonoBehaviour:

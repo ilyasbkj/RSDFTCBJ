@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e5c51582d7c514458870b7e735fda60, type: 3}
+  m_Name: Habilidad_CacaCuracionIlias
+  m_EditorClassIdentifier: 
+  AbilityName: Caca Propulsada
+  Description: "Ilyas se queda quieto, se cura y dispara hacia atr\xE1s una caca
+    cartoon que hace muy poco da\xF1o pero empuja bastante al rival."
+  UiBadgeColor: {r: 0.52, g: 0.84, b: 0.22, a: 1}
+  StartupDuration: 0.42
+  ActiveDuration: 0.22
+  RecoveryDuration: 0.34
+  Cooldown: 9
+  LockMovement: 1
+  MaxCharges: 0
+  ChargeRechargeSeconds: 20
+  EffectType: 10
+  Damage: 3
+  BasicDamageAgainstOwnBurn: 0
+  HealAmount: 24
+  KnockbackForce: {x: 5, y: 5.4}
+  HitboxLocalOffset: {x: 0, y: 0.35, z: -0.5}
+  HitboxRadius: 0.45
+  CycleProjectileVariants: 1
+  ProjectileSpawnLocalOffset: {x: 0, y: 0.34, z: -0.45}
+  AimAssistConeDegrees: 0
+  AimAssistInitialStrength: 0
+  AimAssistMaxRange: 8
+  ProjectileLifetime: 2.4
+  ProjectileVariants: []
+  InflictedStatus: 0
+  StatusDuration: 0
+  InvisibilityDuration: 0
+  UseProceduralUniversalBite: 0
+  UseNordinToyHideAnimation: 0
+  UseDebugGlitchAnimation: 0
+  Clip: {fileID: 0}
+  BlendClipWithLocomotion: 0
+  BlendInTime: 0.07
+  BlendOutTime: 0.1
+  CachedClipBonePaths: []
+  PropSocket: 0
+  PropPrefab: {fileID: 0}
+  CastSound: {fileID: 0}
+  HitSound: {fileID: 0}
+  ImpactVfxPrefab: {fileID: 0}

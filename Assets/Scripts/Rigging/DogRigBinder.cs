@@ -25,7 +25,11 @@ namespace Perretes.Rigging
         public const string Head = "Dog_Head";
         public const string Jaw = "Dog_Jaw";
         public const string EarL = "Dog_Ear_L";
+        public const string EarMidL = "Dog_Ear_02_L";
+        public const string EarTipL = "Dog_Ear_03_L";
         public const string EarR = "Dog_Ear_R";
+        public const string EarMidR = "Dog_Ear_02_R";
+        public const string EarTipR = "Dog_Ear_03_R";
 
         // Cola
         public const string Tail01 = "Dog_Tail_01";
@@ -93,7 +97,11 @@ namespace Perretes.Rigging
         public Transform Head;
         public Transform Jaw;
         public Transform EarL;
+        public Transform EarMidL;
+        public Transform EarTipL;
         public Transform EarR;
+        public Transform EarMidR;
+        public Transform EarTipR;
 
         [Header("Cola")]
         public Transform Tail01;
@@ -146,7 +154,11 @@ namespace Perretes.Rigging
             map.TryGetValue(DogRigBoneNames.Head, out Head);
             map.TryGetValue(DogRigBoneNames.Jaw, out Jaw);
             map.TryGetValue(DogRigBoneNames.EarL, out EarL);
+            map.TryGetValue(DogRigBoneNames.EarMidL, out EarMidL);
+            map.TryGetValue(DogRigBoneNames.EarTipL, out EarTipL);
             map.TryGetValue(DogRigBoneNames.EarR, out EarR);
+            map.TryGetValue(DogRigBoneNames.EarMidR, out EarMidR);
+            map.TryGetValue(DogRigBoneNames.EarTipR, out EarTipR);
             map.TryGetValue(DogRigBoneNames.Tail01, out Tail01);
             map.TryGetValue(DogRigBoneNames.Tail02, out Tail02);
 

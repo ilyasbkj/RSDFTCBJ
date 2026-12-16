@@ -253,9 +253,15 @@ namespace Perretes.Combat
                 {
                     CancelCurrentAbility();
                 }
-                if (Movement != null) Movement.IsMovementLocked = true;
+                if (Movement != null)
+                {
+                    Movement.StopEarFlight();
+                    Movement.IsMovementLocked = true;
+                }
                 return;
             }
+
+            UpdateEarFlightShockwaves(dt);
 
             if (currentPhase == CombatActionPhase.Ready)
             {
@@ -468,6 +474,14 @@ namespace Perretes.Combat
                     ability.RecoveryDuration
                 );
             }
+            else if (ability.EffectType == DogAbilityEffectType.PoopBackHeal && ProceduralAnimator != null)
+            {
+                ProceduralAnimator.TriggerPoopBackHeal(
+                    ability.StartupDuration,
+                    ability.ActiveDuration,
+                    ability.RecoveryDuration
+                );
+            }
             else if (ability.UseProceduralUniversalBite && ProceduralAnimator != null)
             {
                 ProceduralAnimator.TriggerProceduralBite(
@@ -555,6 +569,47 @@ namespace Perretes.Combat
                     {
                         HealthAndStatus.Heal(pendingChestHealAmount > 0.1f ? pendingChestHealAmount : 12f);
                     }
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.EarFlapFlight)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    BeginEarFlapFlight(currentAbility);
+                }
+                return;
+            }
+
+            if (currentAbility.EffectType == DogAbilityEffectType.PoopBackHeal)
+            {
+                if (!singleTriggerApplied)
+                {
+                    singleTriggerApplied = true;
+                    if (!IsOnlineClientWithoutAuthority())
+                    {
+                        float healAmt = currentAbility.HealAmount > 0.1f ? currentAbility.HealAmount : 24f;
+                        HealthAndStatus.Heal(healAmt);
+                    }
+
+                    int poopFacing = Movement != null ? Movement.CurrentFacingSign : 1;
+                    int behindDir = -poopFacing;
+                    Vector3 buttPos = transform.position + new Vector3(behindDir * 0.42f, 0.34f, 0f);
+                    if (ProceduralAnimator != null && ProceduralAnimator.RigBinder != null && ProceduralAnimator.RigBinder.Pelvis != null)
+                    {
+                        Vector3 p = ProceduralAnimator.RigBinder.Pelvis.position;
+                        buttPos = new Vector3(p.x + behindDir * 0.32f, Mathf.Max(transform.position.y + 0.24f, p.y), transform.position.z);
+                    }
+
+                    float poopDmg = currentAbility.Damage > 0.01f ? currentAbility.Damage : 3f;
+                    Vector2 poopKb = currentAbility.KnockbackForce.sqrMagnitude > 0.1f
+                        ? currentAbility.KnockbackForce
+                        : new Vector2(13.8f, 5.4f);
+
+                    DogPoopProjectile.Launch(gameObject, buttPos, behindDir, speed: 11.5f, damage: poopDmg, knockback: poopKb);
+                    PerretesAudioManager.Instance?.PlayThrowProjectile();
                 }
                 return;
             }
@@ -1208,6 +1263,112 @@ namespace Perretes.Combat
             }
 
             return best;
+        }
+
+        private float earFlightPulseTimer;
+        private float earFlightPulseDamage = 5f;
+        private Vector2 earFlightPulseKb = new Vector2(6.5f, 4.5f);
+        private float earFlightPulseRadius = 2.6f;
+        private Color earFlightAccent = new Color(0.24f, 0.86f, 1.0f, 1f);
+
+        private void BeginEarFlapFlight(DogAbilitySO ability)
+        {
+            float duration = ability.StatusDuration > 0.5f ? ability.StatusDuration : 10f;
+            earFlightPulseDamage = ability.Damage > 0.1f ? ability.Damage : 5f;
+            earFlightPulseKb = ability.KnockbackForce.sqrMagnitude > 0.1f ? ability.KnockbackForce : new Vector2(6.5f, 4.5f);
+            earFlightPulseRadius = ability.HitboxRadius > 0.2f ? ability.HitboxRadius : 2.6f;
+            earFlightAccent = ability.UiBadgeColor;
+            earFlightPulseTimer = 0.30f;
+
+            if (Movement != null)
+            {
+                Movement.StartEarFlight(duration);
+            }
+
+            PerretesAudioManager.Instance?.PlayJump(isDoubleJump: true);
+            Perretes.VFX.DogEarFlightVfx.SpawnTakeoffBurst(transform.position);
+
+            var netF = GetComponent<Perretes.Networking.DogNetworkFighter>();
+            if (netF != null && netF.IsServer && netF.IsSpawned)
+            {
+                netF.ServerBroadcastEarFlightStart(duration);
+            }
+        }
+
+        private void UpdateEarFlightShockwaves(float dt)
+        {
+            if (Movement == null || !Movement.IsEarFlying) return;
+
+            // Solo la autoridad (Local o Servidor Online) genera las ondas de choque y envia el VFX a los clientes
+            if (IsOnlineClientWithoutAuthority()) return;
+
+            earFlightPulseTimer -= dt;
+            if (earFlightPulseTimer > 0f) return;
+            earFlightPulseTimer = 0.50f;
+
+            Vector3 pulseOrigin = transform.position + Vector3.down * 0.08f;
+            Perretes.VFX.DogEarFlightVfx.SpawnShockwavePulse(pulseOrigin, earFlightPulseRadius, isTakeoff: false);
+
+            var netF = GetComponent<Perretes.Networking.DogNetworkFighter>();
+            if (netF != null && netF.IsServer && netF.IsSpawned)
+            {
+                netF.ServerBroadcastEarShockwave(pulseOrigin, earFlightPulseRadius);
+            }
+
+            // Empujar y hacer un poco de daño a los rivales que queden justo debajo o muy cerca de las ondas
+            var allTargets = FindObjectsByType<DogHealthAndStatus>(FindObjectsSortMode.None);
+            float dmgMult = GetOutgoingDamageMultiplier();
+            float dmg = earFlightPulseDamage * dmgMult;
+            var feelDir = Perretes.VFX.SmashVisualFeelDirector.EnsureInstance();
+
+            for (int i = 0; i < allTargets.Length; i++)
+            {
+                var target = allTargets[i];
+                if (target == null || target == HealthAndStatus || target.IsKO) continue;
+
+                Vector3 tPos = target.transform.position;
+                float dx = tPos.x - pulseOrigin.x;
+                float dy = tPos.y - pulseOrigin.y;
+
+                // Cono de viento debajo de Ilyas: radio horizontal y hasta 3.8m hacia abajo
+                if (Mathf.Abs(dx) > earFlightPulseRadius) continue;
+                if (dy > 0.75f || dy < -3.9f) continue;
+
+                float pushSign = Mathf.Abs(dx) < 0.08f ? (Movement.CurrentFacingSign >= 0 ? 1f : -1f) : Mathf.Sign(dx);
+                Vector2 kb = new Vector2(pushSign * earFlightPulseKb.x, earFlightPulseKb.y);
+                Vector3 hitPoint = tPos + Vector3.up * 0.45f;
+
+                if (feelDir != null)
+                {
+                    feelDir.NotifyCombatImpact(
+                        gameObject,
+                        target,
+                        hitPoint,
+                        dmg,
+                        kb,
+                        isProjectile: false,
+                        DogStatusType.None,
+                        earFlightAccent,
+                        showComicCallout: false);
+                }
+
+                target.TakeDamage(dmg, kb, gameObject, isBasicBite: false);
+
+                var targetNet = target.GetComponent<Perretes.Networking.DogNetworkFighter>();
+                if (targetNet != null && targetNet.IsServer && targetNet.IsSpawned)
+                {
+                    targetNet.ServerSendKnockbackToOwner(kb);
+                    targetNet.ServerBroadcastCombatImpact(
+                        gameObject,
+                        hitPoint,
+                        dmg,
+                        kb,
+                        isProjectile: false,
+                        DogStatusType.None,
+                        earFlightAccent,
+                        showComicCallout: false);
+                }
+            }
         }
 
         public Vector3 ComputeHitboxWorldCenter(DogAbilitySO ability)

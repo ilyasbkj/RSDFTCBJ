@@ -87,6 +87,9 @@ namespace Perretes.AnimationSystem
         [Tooltip("Grados de empuje de dedos (heel-off) al final de la pisada.")]
         public float PawPushOffAngle = 34f;
 
+        public enum LiveAnimPreviewMode { None = 0, Walk = 1, Dash = 2, EarFlight = 3 }
+        [System.NonSerialized] public LiveAnimPreviewMode LivePreviewMode = LiveAnimPreviewMode.None;
+
         private readonly List<BoneRestState> allRestBones = new List<BoneRestState>();
         private readonly FootIKTracker[] feet = new FootIKTracker[4];
 
@@ -333,7 +336,11 @@ namespace Perretes.AnimationSystem
             RegisterRestBone(RigBinder.Head);
             RegisterRestBone(RigBinder.Jaw);
             RegisterRestBone(RigBinder.EarL);
+            RegisterRestBone(RigBinder.EarMidL);
+            RegisterRestBone(RigBinder.EarTipL);
             RegisterRestBone(RigBinder.EarR);
+            RegisterRestBone(RigBinder.EarMidR);
+            RegisterRestBone(RigBinder.EarTipR);
             RegisterRestBone(RigBinder.Tail01);
             RegisterRestBone(RigBinder.Tail02);
 
@@ -481,6 +488,35 @@ namespace Perretes.AnimationSystem
             bool crouching = Movement != null && Movement.IsCrouching;
             bool fastFalling = Movement != null && Movement.IsFastFalling;
 
+            if (LivePreviewMode != LiveAnimPreviewMode.None)
+            {
+                int sign = Movement != null ? Movement.CurrentFacingSign : 1;
+                if (LivePreviewMode == LiveAnimPreviewMode.Walk)
+                {
+                    grounded = true;
+                    dashing = false;
+                    crouching = false;
+                    fastFalling = false;
+                    vel = new Vector2(sign * (Movement != null ? Movement.WalkSpeed : 5.2f), 0f);
+                }
+                else if (LivePreviewMode == LiveAnimPreviewMode.Dash)
+                {
+                    grounded = true;
+                    dashing = true;
+                    crouching = false;
+                    fastFalling = false;
+                    vel = new Vector2(sign * (Movement != null ? Movement.DashRunSpeed : 8.6f), 0f);
+                }
+                else if (LivePreviewMode == LiveAnimPreviewMode.EarFlight)
+                {
+                    grounded = false;
+                    dashing = false;
+                    crouching = false;
+                    fastFalling = false;
+                    vel = new Vector2(sign * 2.4f, 0.2f);
+                }
+            }
+
             if (!grounded)
             {
                 lastAirborneVelY = vel.y;
@@ -589,6 +625,291 @@ namespace Perretes.AnimationSystem
             {
                 ApplyNordinChestOpenOverlay(dt);
             }
+
+            // 8. Animacion cartoon de vuelo con aleteo de orejas (Ilyas - 3 tramos articulados)
+            if ((Movement != null && Movement.IsEarFlying) || LivePreviewMode == LiveAnimPreviewMode.EarFlight)
+            {
+                ApplyEarFlapFlightOverlay(dt);
+            }
+
+            // 9. Animacion cartoon de curacion disparando caca hacia atras (Ilias)
+            if (poopHealActive)
+            {
+                ApplyPoopBackHealOverlay(dt);
+            }
+        }
+
+        private bool poopHealActive;
+        private float poopHealElapsed;
+        private float poopHealStartup = 0.42f;
+        private float poopHealActiveDur = 0.20f;
+        private float poopHealRecovery = 0.34f;
+
+        public void TriggerPoopBackHeal(float startup, float activeDur, float recovery)
+        {
+            poopHealActive = true;
+            poopHealElapsed = 0f;
+            poopHealStartup = Mathf.Max(0.15f, startup);
+            poopHealActiveDur = Mathf.Max(0.10f, activeDur);
+            poopHealRecovery = Mathf.Max(0.15f, recovery);
+        }
+
+        private void ApplyPoopBackHealOverlay(float dt)
+        {
+            poopHealElapsed += dt;
+            float total = poopHealStartup + poopHealActiveDur + poopHealRecovery;
+            if (poopHealElapsed >= total)
+            {
+                poopHealActive = false;
+                return;
+            }
+
+            float w = LocomotionWeight;
+            if (w <= 0.01f) return;
+
+            Vector3 rootFwd = transform.forward;
+            Vector3 rootRight = transform.right;
+            Vector3 rootUp = transform.up;
+
+            float strainBlend = 0f;   // 0..1 haciendo fuerza apuntando el culete hacia atras
+            float recoilKick = 0f;    // 0..1 retroceso hacia adelante al disparar la caca
+            float happyWag = 0f;      // 0..1 alivio feliz al terminar
+
+            if (poopHealElapsed < poopHealStartup)
+            {
+                float u = poopHealElapsed / poopHealStartup;
+                strainBlend = Mathf.SmoothStep(0f, 1f, u);
+            }
+            else if (poopHealElapsed < poopHealStartup + poopHealActiveDur)
+            {
+                float u = (poopHealElapsed - poopHealStartup) / poopHealActiveDur;
+                strainBlend = 1f - u * 0.55f;
+                recoilKick = Mathf.Sin(u * Mathf.PI);
+            }
+            else
+            {
+                float u = (poopHealElapsed - poopHealStartup - poopHealActiveDur) / poopHealRecovery;
+                strainBlend = (1f - Mathf.SmoothStep(0f, 1f, u)) * 0.45f;
+                happyWag = Mathf.Sin(u * Mathf.PI);
+            }
+
+            // Ligero temblor comico de esfuerzo justo antes de disparar
+            float tremor = strainBlend * (1f - recoilKick) * Mathf.Sin(poopHealElapsed * 56f);
+
+            // Pelvis: se inclina levantando el culete en horizontal hacia atras (NO al suelo!) + retroceso hacia delante al disparar
+            if (RigBinder.Pelvis != null && !IsBoneMaskedByClip(RigBinder.Pelvis))
+            {
+                Vector3 shift = rootUp * (-0.045f * strainBlend + 0.035f * recoilKick)
+                              + rootFwd * (0.095f * recoilKick)
+                              + rootRight * (tremor * 0.009f);
+                RigBinder.Pelvis.position += shift * w;
+                // Rotacion positiva en right levanta la parte trasera / baja el pecho (apuntando el culete atras!)
+                RotateWorldAxis(RigBinder.Pelvis, rootRight, (24f * strainBlend - 14f * recoilKick) * w);
+            }
+
+            // Columna arqueada haciendo fuerza y luego estirandose al disparar
+            if (RigBinder.Spine01 != null && !IsBoneMaskedByClip(RigBinder.Spine01))
+            {
+                RotateWorldAxis(RigBinder.Spine01, rootRight, (-18f * strainBlend + 12f * recoilKick) * w);
+            }
+            if (RigBinder.Spine02 != null && !IsBoneMaskedByClip(RigBinder.Spine02))
+            {
+                RotateWorldAxis(RigBinder.Spine02, rootRight, (-14f * strainBlend + 8f * recoilKick) * w);
+            }
+            if (RigBinder.Chest != null && !IsBoneMaskedByClip(RigBinder.Chest))
+            {
+                RotateWorldAxis(RigBinder.Chest, rootRight, (10f * strainBlend - 8f * recoilKick) * w);
+            }
+
+            // Cabeza apretando con esfuerzo y luego levantandose aliviada
+            if (RigBinder.Head != null && !IsBoneMaskedByClip(RigBinder.Head))
+            {
+                RotateWorldAxis(RigBinder.Head, rootRight, (16f * strainBlend - 22f * recoilKick) * w);
+                RotateWorldAxis(RigBinder.Head, rootFwd, tremor * 6f * w);
+            }
+            if (RigBinder.Jaw != null && !IsBoneMaskedByClip(RigBinder.Jaw))
+            {
+                RotateWorldAxis(RigBinder.Jaw, rootRight, (24f * recoilKick + 8f * happyWag) * w);
+            }
+
+            // Colita bien arriba dejando paso libre al disparo trasero, y luego sacudiendose feliz!
+            if (RigBinder.Tail01 != null && !IsBoneMaskedByClip(RigBinder.Tail01))
+            {
+                RotateWorldAxis(RigBinder.Tail01, rootRight, (68f * strainBlend + 32f * recoilKick) * w);
+                RotateWorldAxis(RigBinder.Tail01, rootUp, (Mathf.Sin(poopHealElapsed * 32f) * (10f * strainBlend + 48f * happyWag)) * w);
+            }
+            if (RigBinder.Tail02 != null && !IsBoneMaskedByClip(RigBinder.Tail02))
+            {
+                RotateWorldAxis(RigBinder.Tail02, rootRight, (26f * strainBlend) * w);
+                RotateWorldAxis(RigBinder.Tail02, rootUp, (Mathf.Sin(poopHealElapsed * 32f - 0.5f) * 52f * happyWag) * w);
+            }
+
+            // Orejas tensas hacia los lados al hacer fuerza y echandose atras en el retroceso
+            float earTense = (28f * strainBlend + 42f * recoilKick) * w;
+            if (RigBinder.EarL != null) RotateWorldAxis(RigBinder.EarL, rootFwd, -earTense);
+            if (RigBinder.EarMidL != null) RotateWorldAxis(RigBinder.EarMidL, rootFwd, -earTense * 0.7f);
+            if (RigBinder.EarTipL != null) RotateWorldAxis(RigBinder.EarTipL, rootFwd, -earTense * 0.6f);
+            if (RigBinder.EarR != null) RotateWorldAxis(RigBinder.EarR, rootFwd, earTense);
+            if (RigBinder.EarMidR != null) RotateWorldAxis(RigBinder.EarMidR, rootFwd, earTense * 0.7f);
+            if (RigBinder.EarTipR != null) RotateWorldAxis(RigBinder.EarTipR, rootFwd, earTense * 0.6f);
+
+            // Squash & Stretch cartoon en el momento del disparo
+            if (ModelScaleTarget != null)
+            {
+                float sx = 1f + 0.10f * strainBlend - 0.12f * recoilKick;
+                float sy = 1f - 0.08f * strainBlend + 0.14f * recoilKick;
+                ModelScaleTarget.localScale = new Vector3(
+                    baseModelScale.x * sx,
+                    baseModelScale.y * sy,
+                    baseModelScale.z * (1f + 0.14f * recoilKick));
+            }
+        }
+
+        private float earFlightAnimTime;
+
+        private void ApplyEarFlapFlightOverlay(float dt)
+        {
+            earFlightAnimTime += dt;
+            float w = LocomotionWeight;
+            if (w <= 0.01f) return;
+
+            float ex = Mathf.Clamp(CartoonExaggeration, 0.75f, 1.8f);
+            Vector2 vel = Movement != null ? Movement.Velocity : Vector2.zero;
+            int facing = Movement != null ? Movement.CurrentFacingSign : 1;
+            float forwardSpeed = Mathf.Clamp((vel.x * facing) / 6.5f, -1f, 1f);
+
+            // Frecuencia de aleteo cartoon energico (~3.4 batidos/seg)
+            float phase = earFlightAnimTime * 21.4f;
+
+            // Curva muy cartoon (estilo Dumbo / Looney Tunes):
+            // subida amplia por encima de la cabeza + golpe rapido y elastico hacia abajo
+            float rawSin = Mathf.Sin(phase);
+            float powerFlap = rawSin + 0.32f * Mathf.Sin(phase * 2f - 0.55f);
+            float midWave = Mathf.Sin(phase - 0.78f) + 0.24f * Mathf.Sin((phase - 0.78f) * 2f);
+            float tipWave = Mathf.Sin(phase - 1.48f) + 0.16f * Mathf.Sin((phase - 1.48f) * 2f);
+
+            // Amplitudes amplias y elasticas en los 3 tramos de cada oreja
+            float baseFlapDeg = (24f + powerFlap * 68f) * ex * w;
+            float midFlapDeg = (midWave * 62f) * ex * w;
+            float tipFlapDeg = (tipWave * 74f) * ex * w;
+
+            // Barrido adelante-atras para dar volumen 3D de ala de dibujos animados
+            float sweepPitchDeg = Mathf.Cos(phase) * 24f * ex * w;
+            float earTwistDeg = Mathf.Sin(phase - 0.4f) * 16f * ex * w;
+
+            Vector3 rootFwd = transform.forward;
+            Vector3 rootRight = transform.right;
+            Vector3 rootUp = transform.up;
+
+            // Oreja Izquierda (3 tramos conectados con efecto latigo cartoon)
+            if (RigBinder.EarL != null && !IsBoneMaskedByClip(RigBinder.EarL))
+            {
+                RotateWorldAxis(RigBinder.EarL, rootFwd, -baseFlapDeg);
+                RotateWorldAxis(RigBinder.EarL, rootRight, sweepPitchDeg * 0.7f);
+                RotateWorldAxis(RigBinder.EarL, rootUp, earTwistDeg);
+            }
+            if (RigBinder.EarMidL != null && !IsBoneMaskedByClip(RigBinder.EarMidL))
+            {
+                RotateWorldAxis(RigBinder.EarMidL, rootFwd, -midFlapDeg);
+                RotateWorldAxis(RigBinder.EarMidL, rootRight, sweepPitchDeg * 0.5f);
+            }
+            if (RigBinder.EarTipL != null && !IsBoneMaskedByClip(RigBinder.EarTipL))
+            {
+                RotateWorldAxis(RigBinder.EarTipL, rootFwd, -tipFlapDeg);
+                RotateWorldAxis(RigBinder.EarTipL, rootRight, sweepPitchDeg * 0.4f);
+            }
+
+            // Oreja Derecha (espejada)
+            if (RigBinder.EarR != null && !IsBoneMaskedByClip(RigBinder.EarR))
+            {
+                RotateWorldAxis(RigBinder.EarR, rootFwd, baseFlapDeg);
+                RotateWorldAxis(RigBinder.EarR, rootRight, sweepPitchDeg * 0.7f);
+                RotateWorldAxis(RigBinder.EarR, rootUp, -earTwistDeg);
+            }
+            if (RigBinder.EarMidR != null && !IsBoneMaskedByClip(RigBinder.EarMidR))
+            {
+                RotateWorldAxis(RigBinder.EarMidR, rootFwd, midFlapDeg);
+                RotateWorldAxis(RigBinder.EarMidR, rootRight, sweepPitchDeg * 0.5f);
+            }
+            if (RigBinder.EarTipR != null && !IsBoneMaskedByClip(RigBinder.EarTipR))
+            {
+                RotateWorldAxis(RigBinder.EarTipR, rootFwd, tipFlapDeg);
+                RotateWorldAxis(RigBinder.EarTipR, rootRight, sweepPitchDeg * 0.4f);
+            }
+
+            // Squash & Stretch cartoon en el cuerpo sincronizado con cada batido de orejas
+            float bodyBob = Mathf.Sin(phase - 0.68f);
+            if (ModelScaleTarget != null)
+            {
+                float stretchY = 1f + (-bodyBob) * 0.10f * ex * w;
+                float squashXZ = 1f / Mathf.Sqrt(Mathf.Max(0.75f, stretchY));
+                ModelScaleTarget.localScale = new Vector3(
+                    baseModelScale.x * squashXZ,
+                    baseModelScale.y * stretchY,
+                    baseModelScale.z * squashXZ
+                );
+            }
+
+            // Cuerpo arqueandose como un superperro/avioncito cartoon + inclinacion al avanzar
+            float diveTilt = forwardSpeed * 18f;
+            float archWave = bodyBob * 11f * ex;
+            if (RigBinder.Pelvis != null && !IsBoneMaskedByClip(RigBinder.Pelvis))
+            {
+                RigBinder.Pelvis.position += rootUp * (bodyBob * 0.055f * ex * w);
+                RotateWorldAxis(RigBinder.Pelvis, rootRight, (-10f + diveTilt + archWave) * w);
+                RotateWorldAxis(RigBinder.Pelvis, rootFwd, Mathf.Sin(phase * 0.5f) * 6f * w);
+            }
+            if (RigBinder.Spine01 != null && !IsBoneMaskedByClip(RigBinder.Spine01))
+            {
+                RotateWorldAxis(RigBinder.Spine01, rootRight, (-archWave * 0.7f) * w);
+            }
+            if (RigBinder.Spine02 != null && !IsBoneMaskedByClip(RigBinder.Spine02))
+            {
+                RotateWorldAxis(RigBinder.Spine02, rootRight, (-archWave * 0.6f) * w);
+            }
+            if (RigBinder.Chest != null && !IsBoneMaskedByClip(RigBinder.Chest))
+            {
+                RotateWorldAxis(RigBinder.Chest, rootRight, (10f - archWave * 0.5f) * w);
+            }
+            if (RigBinder.Neck != null && !IsBoneMaskedByClip(RigBinder.Neck))
+            {
+                RotateWorldAxis(RigBinder.Neck, rootRight, (-10f - diveTilt * 0.35f) * w);
+            }
+            if (RigBinder.Head != null && !IsBoneMaskedByClip(RigBinder.Head))
+            {
+                RotateWorldAxis(RigBinder.Head, rootRight, (-12f - diveTilt * 0.45f + bodyBob * 6f) * w);
+                RotateWorldAxis(RigBinder.Head, rootFwd, Mathf.Sin(earFlightAnimTime * 7f) * 7f * w);
+            }
+            // Boca ligeramente abierta feliz/emocionada al volar
+            if (RigBinder.Jaw != null && !IsBoneMaskedByClip(RigBinder.Jaw))
+            {
+                RotateWorldAxis(RigBinder.Jaw, rootRight, (14f + Mathf.Max(0f, -bodyBob) * 10f) * w);
+            }
+
+            // Colita girando rapido como helice/timon feliz!
+            if (RigBinder.Tail01 != null && !IsBoneMaskedByClip(RigBinder.Tail01))
+            {
+                RotateWorldAxis(RigBinder.Tail01, rootRight, (24f + Mathf.Sin(earFlightAnimTime * 28f) * 18f) * w);
+                RotateWorldAxis(RigBinder.Tail01, rootUp, Mathf.Sin(earFlightAnimTime * 28f) * 44f * w);
+            }
+            if (RigBinder.Tail02 != null && !IsBoneMaskedByClip(RigBinder.Tail02))
+            {
+                RotateWorldAxis(RigBinder.Tail02, rootUp, Mathf.Sin(earFlightAnimTime * 28f - 0.65f) * 52f * w);
+            }
+
+            // Patitas cortas de salchicha pedaleando rapido en el aire (estilo Scooby-Doo / nadando en el cielo!)
+            float pedA = Mathf.Sin(earFlightAnimTime * 18.5f);
+            float pedB = Mathf.Sin(earFlightAnimTime * 18.5f + Mathf.PI);
+
+            if (RigBinder.FrontLegL.UpperLeg != null) RotateWorldAxis(RigBinder.FrontLegL.UpperLeg, rootRight, (34f + pedA * 32f) * w);
+            if (RigBinder.FrontLegL.LowerLeg != null) RotateWorldAxis(RigBinder.FrontLegL.LowerLeg, rootRight, (-28f + Mathf.Max(0f, -pedA) * 30f) * w);
+            if (RigBinder.FrontLegR.UpperLeg != null) RotateWorldAxis(RigBinder.FrontLegR.UpperLeg, rootRight, (34f + pedB * 32f) * w);
+            if (RigBinder.FrontLegR.LowerLeg != null) RotateWorldAxis(RigBinder.FrontLegR.LowerLeg, rootRight, (-28f + Mathf.Max(0f, -pedB) * 30f) * w);
+
+            if (RigBinder.BackLegL.UpperLeg != null) RotateWorldAxis(RigBinder.BackLegL.UpperLeg, rootRight, (-36f + pedB * 26f) * w);
+            if (RigBinder.BackLegL.LowerLeg != null) RotateWorldAxis(RigBinder.BackLegL.LowerLeg, rootRight, (26f + Mathf.Max(0f, pedB) * 24f) * w);
+            if (RigBinder.BackLegR.UpperLeg != null) RotateWorldAxis(RigBinder.BackLegR.UpperLeg, rootRight, (-36f + pedA * 26f) * w);
+            if (RigBinder.BackLegR.LowerLeg != null) RotateWorldAxis(RigBinder.BackLegR.LowerLeg, rootRight, (26f + Mathf.Max(0f, pedA) * 24f) * w);
         }
 
         private void ApplyNordinChestOpenOverlay(float dt)
@@ -1401,15 +1722,40 @@ namespace Perretes.AnimationSystem
                 RotateWorldAxis(RigBinder.Jaw, rootRight, jawOpenDeg * w);
             }
 
+            // Onda elastica de rebote en orejas largas (3 tramos) al caminar/correr para perros como Ilyas
+            float walkEarBounce = smoothedSpeedRatio > 0.05f ? Mathf.Sin(gaitCycle * Mathf.PI * 4f) * smoothedSpeedRatio * CartoonExaggeration : 0f;
+            float walkEarMidWave = smoothedSpeedRatio > 0.05f ? Mathf.Sin(gaitCycle * Mathf.PI * 4f - 0.55f) * smoothedSpeedRatio * CartoonExaggeration : 0f;
+            float walkEarTipWave = smoothedSpeedRatio > 0.05f ? Mathf.Sin(gaitCycle * Mathf.PI * 4f - 1.10f) * smoothedSpeedRatio * CartoonExaggeration : 0f;
+
             if (RigBinder.EarL != null && !IsBoneMaskedByClip(RigBinder.EarL))
             {
-                RotateWorldAxis(RigBinder.EarL, rootFwd, -smoothedEarFlapDeg * w);
+                RotateWorldAxis(RigBinder.EarL, rootFwd, -(smoothedEarFlapDeg + walkEarBounce * 10f) * w);
                 RotateWorldAxis(RigBinder.EarL, rootRight, -smoothedEarPitchDeg * w);
+            }
+            if (RigBinder.EarMidL != null && !IsBoneMaskedByClip(RigBinder.EarMidL))
+            {
+                RotateWorldAxis(RigBinder.EarMidL, rootFwd, -(smoothedEarFlapDeg * 0.65f + walkEarMidWave * 15f) * w);
+                RotateWorldAxis(RigBinder.EarMidL, rootRight, -smoothedEarPitchDeg * 0.55f * w);
+            }
+            if (RigBinder.EarTipL != null && !IsBoneMaskedByClip(RigBinder.EarTipL))
+            {
+                RotateWorldAxis(RigBinder.EarTipL, rootFwd, -(smoothedEarFlapDeg * 0.45f + walkEarTipWave * 18f) * w);
+                RotateWorldAxis(RigBinder.EarTipL, rootRight, -smoothedEarPitchDeg * 0.40f * w);
             }
             if (RigBinder.EarR != null && !IsBoneMaskedByClip(RigBinder.EarR))
             {
-                RotateWorldAxis(RigBinder.EarR, rootFwd, smoothedEarFlapDeg * w);
+                RotateWorldAxis(RigBinder.EarR, rootFwd, (smoothedEarFlapDeg + walkEarBounce * 10f) * w);
                 RotateWorldAxis(RigBinder.EarR, rootRight, -smoothedEarPitchDeg * w);
+            }
+            if (RigBinder.EarMidR != null && !IsBoneMaskedByClip(RigBinder.EarMidR))
+            {
+                RotateWorldAxis(RigBinder.EarMidR, rootFwd, (smoothedEarFlapDeg * 0.65f + walkEarMidWave * 15f) * w);
+                RotateWorldAxis(RigBinder.EarMidR, rootRight, -smoothedEarPitchDeg * 0.55f * w);
+            }
+            if (RigBinder.EarTipR != null && !IsBoneMaskedByClip(RigBinder.EarTipR))
+            {
+                RotateWorldAxis(RigBinder.EarTipR, rootFwd, (smoothedEarFlapDeg * 0.45f + walkEarTipWave * 18f) * w);
+                RotateWorldAxis(RigBinder.EarTipR, rootRight, -smoothedEarPitchDeg * 0.40f * w);
             }
 
             if (RigBinder.Tail01 != null && !IsBoneMaskedByClip(RigBinder.Tail01))

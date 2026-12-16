@@ -136,6 +136,20 @@ namespace Perretes.VFX
             fx.BuildRadialSpeedSparks(5, mint, Color.white, isSpeedLine: false);
         }
 
+        public static void SpawnCustomCallout(Vector3 worldPos, string text, Color color, float scale = 1f)
+        {
+            var go = new GameObject("VFX_ComicCustomCallout");
+            go.transform.position = worldPos + new Vector3(0f, 0.25f, -0.32f);
+            var fx = go.AddComponent<DogCartoonPopVfx>();
+            fx.lifetime = 0.85f;
+            fx.riseSpeed = 1.55f;
+            fx.tiltDeg = Random.Range(-8f, 8f);
+            fx.pieceSpread = 1.35f;
+
+            fx.BuildLabel(text, 4.3f * Mathf.Clamp(scale, 0.6f, 1.8f), color);
+            fx.BuildRadialSpeedSparks(6, color, Color.white, isSpeedLine: false);
+        }
+
         public static void SpawnKOBurstCallout(Vector3 worldPos, Color playerColor, bool isStarKO)
         {
             var go = new GameObject(isStarKO ? "VFX_StarKOTwinkle" : "VFX_BlastZoneKO");

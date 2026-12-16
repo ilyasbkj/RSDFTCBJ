@@ -477,5 +477,30 @@ namespace Perretes.Networking
             else
                 Perretes.Audio.PerretesAudioManager.Instance?.PlayHitImpact(damage);
         }
+
+        public void ServerBroadcastEarFlightStart(float duration)
+        {
+            if (!IsServer || !IsSpawned) return;
+            StartEarFlightClientRpc(duration);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void StartEarFlightClientRpc(float duration)
+        {
+            if (movement != null) movement.StartEarFlight(duration);
+            Perretes.VFX.DogEarFlightVfx.SpawnTakeoffBurst(transform.position);
+        }
+
+        public void ServerBroadcastEarShockwave(Vector3 origin, float radius)
+        {
+            if (!IsServer || !IsSpawned) return;
+            SpawnEarShockwaveClientRpc(origin, radius);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SpawnEarShockwaveClientRpc(Vector3 origin, float radius)
+        {
+            Perretes.VFX.DogEarFlightVfx.SpawnShockwavePulse(origin, radius, isTakeoff: false);
+        }
     }
 }

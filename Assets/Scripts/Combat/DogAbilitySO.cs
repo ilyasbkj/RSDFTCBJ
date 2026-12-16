@@ -19,7 +19,9 @@ namespace Perretes.Combat
         InstantSelfHeal, // Curacion al activar la habilidad, antes de su animacion
         LobbedBomb,
         HealingFlag,
-        LootChestHeal    // Abre un cofre delante de Nordin: la curacion y rareza dependen del combo en los ultimos 10s
+        LootChestHeal,   // Abre un cofre delante de Nordin: la curacion y rareza dependen del combo en los ultimos 10s
+        EarFlapFlight,   // Vuelo de 10s aleteando con orejas grandes (Ilias) + ondas expansivas de viento debajo
+        PoopBackHeal     // Se cura quieto mientras dispara una caca cartoon hacia atras (poco dano, mucho empuje)
     }
 
     [System.Serializable]
